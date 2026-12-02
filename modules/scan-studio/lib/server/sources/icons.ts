@@ -256,11 +256,13 @@ export async function fetchSourceIcon(adapter: SourceAdapter, fetcher: PoliteFet
     return true;
   });
 
+  // Un site qui refuse ses images sans `Referer` refuse aussi son icône : elle s’affiche sur sa page d’accueil.
+  const referer = adapter.sendsReferer ? adapter.homepage : undefined;
   let reason = "aucune icône trouvée";
   for (const candidate of ordered.slice(0, MAX_ATTEMPTS)) {
     try {
       // `any` : un `.ico` s'annonce sous plusieurs types ; c'est sharp qui dit si c'est une image.
-      const response = await fetcher.request(candidate.url, { kind: "any", maxBytes: MAX_ICON_BYTES, retries: 0, signal });
+      const response = await fetcher.request(candidate.url, { kind: "any", maxBytes: MAX_ICON_BYTES, retries: 0, referer, signal });
       if (response.status < 200 || response.status >= 300) {
         reason = `HTTP ${response.status}`;
         continue;

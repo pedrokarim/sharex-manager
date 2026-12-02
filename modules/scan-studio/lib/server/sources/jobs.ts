@@ -146,12 +146,12 @@ export class ImportManager {
    * Illustre le dossier du chapitre par la couverture de sa série, s'il n'en a
    * pas déjà une. Jamais indispensable : un échec est noté et l'import reste réussi.
    */
-  private async fetchSeriesCover(chapterId: string, coverUrl: string | undefined, fetcher: PoliteFetcher, signal: AbortSignal) {
+  private async fetchSeriesCover(chapterId: string, coverUrl: string | undefined, fetcher: PoliteFetcher, signal: AbortSignal, referer?: string) {
     if (!coverUrl) return;
     try {
       const folder = requireFolder(requireChapter(chapterId).folderId);
       if (folder.cover) return;
-      const response = await fetcher.request(coverUrl, { kind: "image", signal });
+      const response = await fetcher.request(coverUrl, { kind: "image", referer, signal });
       if (response.status < 200 || response.status >= 300) throw new Error(`HTTP ${response.status}`);
       setFolderCover(folder.id, await storeCover(response.body));
     } catch (error) {
@@ -267,11 +267,13 @@ export class ImportManager {
 
       ensureDirs();
       const files: UploadedFile[] = [];
+      // La page du site où s’affichent les images, pour le seul adaptateur qui a déclaré en avoir besoin.
+      const referer = adapter.sendsReferer ? chapter.readerUrl : undefined;
       // Par rang, pas par itération : un adaptateur peut corriger les adresses des pages restantes en route.
       for (let index = 0; index < total; index++) {
         stopIfCancelled();
         const page = chapter.pages[index];
-        const buffer = adapter.fetchPage ? await adapter.fetchPage(page, chapter, context) : await fetchPlainPage(fetcher, page.url, index, controller.signal);
+        const buffer = adapter.fetchPage ? await adapter.fetchPage(page, chapter, context) : await fetchPlainPage(fetcher, page.url, index, controller.signal, referer);
         stopIfCancelled();
 
         const file = await storePage(buffer, index, total);
@@ -290,7 +292,7 @@ export class ImportManager {
         console.error("[scan-studio] origine du chapitre non enregistrée :", failure);
       }
       // La couverture de la série, si le site en donne une et que le dossier n'en a pas.
-      await this.fetchSeriesCover(job.chapterId, chapter.info.seriesCoverUrl, fetcher, controller.signal);
+      await this.fetchSeriesCover(job.chapterId, chapter.info.seriesCoverUrl, fetcher, controller.signal, referer);
       this.touch(job, { state: "done", imported: pages.length });
       updateSourceState(adapter.id, (state) => {
         state.lastUsedAt = this.now();
@@ -336,8 +338,8 @@ async function storeCover(buffer: Buffer): Promise<string> {
 }
 
 /** Une page sans traitement particulier : un simple GET de son adresse. */
-async function fetchPlainPage(fetcher: PoliteFetcher, url: string, index: number, signal: AbortSignal): Promise<Buffer> {
-  const response = await fetcher.request(url, { kind: "image", signal });
+async function fetchPlainPage(fetcher: PoliteFetcher, url: string, index: number, signal: AbortSignal, referer?: string): Promise<Buffer> {
+  const response = await fetcher.request(url, { kind: "image", referer, signal });
   if (response.status < 200 || response.status >= 300) {
     throw new SourceError("site-error", `Le site a répondu HTTP ${response.status} pour la page ${index + 1}.`);
   }

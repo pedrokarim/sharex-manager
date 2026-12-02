@@ -7,6 +7,13 @@ politique complète se trouve dans [`docs/versioning.md`](docs/versioning.md).
 
 ### Added
 
+- Scan Studio, sources : nouvelle source « Scan Read », chapitres en anglais,
+  importés par leur lien. Son domaine se règle par SCAN_READ_HOST (et
+  SCAN_READ_EXAMPLE pour le lien d’exemple) ; sans cette variable, la source
+  n’apparaît pas. Le serveur d’images du site refuse une image demandée sans
+  en-tête Referer : cet adaptateur, et lui seul, envoie l’adresse de la page
+  du chapitre avec chaque image, la couverture et l’icône. Les autres sites
+  n’envoient toujours aucun Referer.
 - Page Intégrations (/settings/integrations, carte sur la page Paramètres) :
   un panneau par outil d’envoi (ShareX sous Windows, Flameshot et fu sous
   Linux, ShareX Mobile). On y crée une clé nommée d’après l’outil, puis on

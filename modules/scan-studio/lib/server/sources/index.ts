@@ -57,6 +57,7 @@ export class SourceHub {
       fetcher = new PoliteFetcher({
         hosts: [...adapter.hosts, ...(adapter.requestHosts ?? [])],
         minDelayMs: adapter.minDelayMs,
+        allowReferer: adapter.sendsReferer === true,
         transport: this.transport,
         clock: this.clock,
       });

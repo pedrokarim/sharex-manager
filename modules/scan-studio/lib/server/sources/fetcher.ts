@@ -13,8 +13,10 @@
  *   redirection est suivie à la main et revérifiée à chaque saut ; si elle
  *   mène à un domaine non déclaré, la requête s'arrête en `adapter-outdated` ;
  * - **aucun compte** : ni cookie, ni jeton, ni en-tête d'autorisation. Les
- *   seuls en-têtes envoyés sont `User-Agent`, `Accept` et, pour un envoi JSON,
- *   `Content-Type` ;
+ *   seuls en-têtes envoyés sont `User-Agent`, `Accept`, pour un envoi JSON
+ *   `Content-Type`, et `Referer` pour le seul adaptateur qui l'a déclaré
+ *   (`allowReferer`, voir `sendsReferer` dans `adapter.ts`), avec l'adresse
+ *   d'une page de ses propres domaines ;
  * - **une requête à la fois**, tous domaines confondus, avec un délai minimal
  *   entre deux requêtes vers le même domaine ;
  * - **le site décide de l'attente** : `Retry-After` est respecté ; au-delà
@@ -217,6 +219,12 @@ export interface FetchOptions {
   maxBytes?: number;
   /** Nouvelles tentatives permises ; jamais plus que `POLITENESS.retries`. */
   retries?: number;
+  /**
+   * La page du site où s'affiche ce qu'on demande, envoyée en `Referer`.
+   * Refusée si l'adaptateur ne l'a pas déclaré, ou si elle n'est pas sur un
+   * de ses domaines.
+   */
+  referer?: string | URL;
   signal?: AbortSignal;
 }
 
@@ -243,6 +251,8 @@ export interface FetcherOptions {
   /** Domaines déclarés par l'adaptateur. */
   hosts: string[];
   minDelayMs?: number;
+  /** L'adaptateur a déclaré `sendsReferer` : `FetchOptions.referer` est accepté. */
+  allowReferer?: boolean;
   transport?: Transport;
   clock?: Clock;
 }
@@ -285,6 +295,7 @@ export function retryAfterMs(headers: Record<string, string>, now: number): numb
 export class PoliteFetcher {
   private readonly hosts: Set<string>;
   private readonly minDelayMs: number;
+  private readonly allowReferer: boolean;
   private readonly transport: Transport;
   private readonly clock: Clock;
   private readonly states = new Map<string, HostState>();
@@ -294,6 +305,7 @@ export class PoliteFetcher {
     this.hosts = new Set(options.hosts.map(normalizeHost));
     // Un adaptateur peut demander plus lent, jamais plus rapide.
     this.minDelayMs = Math.max(POLITENESS.minDelayMs, options.minDelayMs ?? 0);
+    this.allowReferer = options.allowReferer === true;
     this.transport = options.transport ?? nodeTransport;
     this.clock = options.clock ?? systemClock;
   }
@@ -348,6 +360,29 @@ export class PoliteFetcher {
     return host;
   }
 
+  /**
+   * L'en-tête `Referer` d'une requête, ou rien. Un adaptateur qui ne l'a pas
+   * déclaré n'en envoie jamais ; un adaptateur qui l'a déclaré ne peut citer
+   * qu'une page de ses domaines, sans identifiants ni ancre.
+   */
+  private refererOf(raw: string | URL | undefined): string | undefined {
+    if (raw === undefined) return undefined;
+    if (!this.allowReferer) {
+      throw new SourceError("site-error", "Cet adaptateur n’a pas déclaré envoyer d’en-tête Referer : il n’en envoie pas.");
+    }
+    let url: URL;
+    try {
+      url = new URL(raw.toString());
+    } catch {
+      throw new SourceError("site-error", "Adresse de la page d’origine illisible.");
+    }
+    if ((url.protocol !== "https:" && url.protocol !== "http:") || url.username || url.password || !this.isAllowed(url.hostname)) {
+      throw new SourceError("site-error", `La page d’origine « ${url.hostname} » n’est pas sur un domaine de cet adaptateur : elle n’est pas citée.`);
+    }
+    url.hash = "";
+    return url.toString();
+  }
+
   /** Une requête à la fois : la suivante attend la fin de la précédente, réussie ou non. */
   private enqueue<T>(job: () => Promise<T>): Promise<T> {
     const run = this.queue.then(job, job);
@@ -360,6 +395,8 @@ export class PoliteFetcher {
     const body = options.json === undefined ? undefined : Buffer.from(JSON.stringify(options.json));
     const headers: Record<string, string> = { "user-agent": USER_AGENT, accept: ACCEPT[options.kind] };
     if (body) headers["content-type"] = "application/json";
+    const referer = this.refererOf(options.referer);
+    if (referer) headers.referer = referer;
 
     let url = first;
     for (let hop = 0; hop <= POLITENESS.maxRedirects; hop++) {

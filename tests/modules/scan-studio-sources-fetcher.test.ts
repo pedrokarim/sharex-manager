@@ -430,3 +430,47 @@ describe("vérification du navigateur", () => {
     expect(calls).toHaveLength(POLITENESS.retries + 1);
   });
 });
+
+describe("en-tête Referer", () => {
+  /** Un client dont l'adaptateur a déclaré, ou non, envoyer un `Referer`. */
+  function refererSetup(allowReferer: boolean) {
+    const time = fakeClock();
+    const calls: { url: string; headers: Record<string, string> }[] = [];
+    const fetcher = new PoliteFetcher({
+      hosts: ["site.example.org", "img.example.org"],
+      allowReferer,
+      clock: time.clock,
+      transport: async (request) => {
+        calls.push({ url: request.url.toString(), headers: request.headers });
+        return { status: 200, headers: { "content-type": "image/png" }, body: Buffer.from("png") };
+      },
+    });
+    return { fetcher, calls };
+  }
+
+  it("sans déclaration, aucun Referer n'est envoyé, et en demander un est refusé sans requête", async () => {
+    const { fetcher, calls } = refererSetup(false);
+    await fetcher.request("https://img.example.org/1.png", { kind: "image" });
+    expect(Object.keys(calls[0].headers).sort()).toEqual(["accept", "user-agent"]);
+    const error = await failure(fetcher.request("https://img.example.org/2.png", { kind: "image", referer: "https://site.example.org/c/1/" }));
+    expect(error.message).toContain("n’a pas déclaré");
+    expect(calls).toHaveLength(1);
+  });
+
+  it("déclaré, il envoie la page d'origine, sans ancre, et seulement quand on la donne", async () => {
+    const { fetcher, calls } = refererSetup(true);
+    await fetcher.request("https://img.example.org/1.png", { kind: "image", referer: "https://site.example.org/c/1/#page-3" });
+    await fetcher.request("https://img.example.org/2.png", { kind: "image" });
+    expect(calls[0].headers.referer).toBe("https://site.example.org/c/1/");
+    expect(calls[0].headers["user-agent"]).toBe(USER_AGENT);
+    expect(Object.keys(calls[1].headers).sort()).toEqual(["accept", "user-agent"]);
+  });
+
+  it("déclaré, il refuse une page d'origine hors des domaines de l'adaptateur, ou avec identifiants", async () => {
+    const { fetcher, calls } = refererSetup(true);
+    for (const referer of ["https://ailleurs.example.net/", "https://user:secret@site.example.org/", "ftp://site.example.org/", "pas une adresse"]) {
+      expect((await failure(fetcher.request("https://img.example.org/1.png", { kind: "image", referer }))).kind, referer).toBe("site-error");
+    }
+    expect(calls).toEqual([]);
+  });
+});

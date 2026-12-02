@@ -3,7 +3,7 @@
  *
  * Ajouter un site, c'est écrire son fichier (voir `adapter.ts`) ou, s'il est
  * d'une famille connue, sa déclaration dans le fichier de la famille, puis
- * ajouter une ligne à `ADAPTERS`. Rien d'autre.
+ * ajouter une ligne à la liste de `sourceAdapters`. Rien d'autre.
  */
 
 import { SourceError, type SourceAdapter } from "./adapter";
@@ -12,10 +12,19 @@ import { lelscanfrAdapter } from "./lelscanfr";
 import { lelscansAdapter } from "./lelscans";
 import { cocomicAdapter } from "./madara";
 import { mangadexAdapter } from "./mangadex";
+import { scanReadFromEnv } from "./scan-read";
 import { mushokuTenseiMangaAdapter } from "./wordpress-reader";
 
-/** Les adaptateurs connus, dans l'ordre où la page « Sources » les présente. */
-export const ADAPTERS: SourceAdapter[] = [mangadexAdapter, lelscanfrAdapter, lelscansAdapter, mushokuTenseiMangaAdapter, cocomicAdapter];
+/**
+ * Les adaptateurs connus, dans l'ordre où la page « Sources » les présente.
+ * Scan Read n'y figure que si `SCAN_READ_HOST` est définie (voir `scan-read.ts`).
+ */
+export function sourceAdapters(env: Record<string, string | undefined> = process.env): SourceAdapter[] {
+  const scanRead = scanReadFromEnv(env);
+  return [mangadexAdapter, lelscanfrAdapter, lelscansAdapter, mushokuTenseiMangaAdapter, cocomicAdapter, ...(scanRead ? [scanRead] : [])];
+}
+
+export const ADAPTERS: SourceAdapter[] = sourceAdapters();
 
 export function getAdapter(id: unknown, adapters: SourceAdapter[] = ADAPTERS): SourceAdapter | undefined {
   return typeof id === "string" ? adapters.find((adapter) => adapter.id === id) : undefined;

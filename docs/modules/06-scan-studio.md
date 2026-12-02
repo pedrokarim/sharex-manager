@@ -1183,6 +1183,7 @@ Tout le reste est commun et vit dans `lib/server/sources/` :
 | `lelscans.ts` | L’adaptateur lelscans.net |
 | `madara.ts` | La famille « Madara » (`createMadaraAdapter`) et sa déclaration pour cocomic.co |
 | `wordpress-reader.ts` | La famille « article WordPress » (`createWordpressReaderAdapter`) et sa déclaration pour mushokutensei-manga.com |
+| `scan-read.ts` | L’adaptateur Scan Read, le seul qui envoie un `Referer` (§ 19.2). Son domaine vient de l’environnement (§ 19.4) |
 
 ### 19.2 Les limites, non négociables
 
@@ -1207,10 +1208,16 @@ ordinaires.
   pour une panne. Un captcha ou une fenêtre de connexion présents dans une
   page qui montre bien ses images (commentaires, menu du thème) ne comptent
   pas.
-- Aucun en-tête `Referer`, aucune empreinte de navigateur. Si les images d’un
-  site exigeaient l’adresse du lecteur pour une lecture ordinaire, ce serait
-  à étudier pour ce site, pas à envoyer d’office ; aucun des sites gérés ne
-  le demande.
+- Aucune empreinte de navigateur, et par défaut aucun en-tête `Referer`.
+  Un site dont les images répondent 403 sans `Referer` (protection contre
+  l’affichage de ses images ailleurs que chez lui) s’étudie à part. S’il se
+  lit par ailleurs sans vérification, compte ni cookie, son adaptateur
+  déclare `sendsReferer` : l’import envoie alors avec chaque image et la
+  couverture l’adresse de la page du chapitre (`readerUrl`), et avec l’icône
+  celle de la page d’accueil, ce qu’envoie un navigateur qui lit le chapitre.
+  Le client poli refuse un `Referer` à un adaptateur qui ne l’a pas déclaré,
+  et toute adresse hors de ses domaines. Décision de Karim du 02/12/2026,
+  pour Scan Read, le seul site concerné aujourd’hui.
 
 Et la règle du § 0 vaut ici comme pour les traductions : **ne jamais marteler
 un site**. Le client poli l’impose à tous les adaptateurs, qui ne font aucune
@@ -1273,6 +1280,16 @@ pages du lecteur ouvertes aux robots par `robots.txt`, images lisibles sans
 | lelscans.net | `lelscans.ts` | `/scan-<série>/<chapitre>/<page>` (la page peut manquer) | Une page du lecteur ne montre qu’**une** image et porte un lien vers chaque page. L’extension change d’une image à l’autre : l’adresse d’une image se lit dans sa page du lecteur. Deux requêtes par page, donc, avec un délai relevé à 1,5 s. `og:image` est la couverture de la série |
 | mushokutensei-manga.com | `wordpress-reader.ts` | `/manga/<série>-chapter-<numéro>/`, sur n’importe quel sous-domaine (`w7` aujourd’hui) | Famille « article WordPress » : une page pour tout le chapitre, images reconnues à leur serveur (`img.mangarchive.com`), dans l’ordre du document. Attributs entre apostrophes, adresses avec des espaces |
 | cocomic.co | `madara.ts` | `/manga/<série>/<chapitre>/` | Famille « Madara » : une page pour tout le chapitre (mode « liste » du lecteur, `?style=list`), balises `<img class="wp-manga-chapter-img">`, adresse dans `data-src`. Images sur `cdn2.cocomic.co`, qui renvoie une fois vers la même adresse en https. `og:image` est la couverture de la série |
+| Scan Read (domaine dans `SCAN_READ_HOST`) | `scan-read.ts` | `/<série>-<n° série>/chapter-<numéro>-<n° chapitre>/` (le numéro peut avoir une partie : `chapter-12-5-…`) | Chapitres en anglais. Une page pour tout le chapitre : balises `<img data-index="<rang>">`, rang à partir de 1, images sur `im.<domaine>`. Le nom de la série est le lien du titre `<h1 id="title-detail-manga">`, `og:image` la couverture. Images, couverture et icône répondent 403 sans `Referer` : l’adaptateur déclare `sendsReferer` (§ 19.2). Vérifié le 02/12/2026 |
+
+Le domaine de Scan Read n’est écrit nulle part dans le dépôt. Il se règle
+par l’environnement du serveur : `SCAN_READ_HOST` (le domaine nu, sans
+`https://` ni `www.`), `SCAN_READ_EXAMPLE` (un vrai lien de chapitre, pour
+le champ de saisie et le bouton d’essai de la page « Sources »), et au
+besoin `SCAN_READ_IMAGE_HOST` (`im.<domaine>` par défaut). Sans
+`SCAN_READ_HOST`, l’adaptateur n’est pas créé et la page « Sources » ne le
+montre pas ; une valeur mal formée le désactive, avec un message dans le
+journal du serveur. Les tests emploient un domaine fictif.
 
 Ce que tous rendent : le nom de la série tel que la page l’écrit (lien vers
 sa fiche, fil d’Ariane, titre), débarrassé du nom du site, ou à défaut une
@@ -1435,7 +1452,7 @@ d’une suite d’images) :
    ou `wordpress-reader.ts`), sur le modèle de celle qui s’y trouve :
    identifiant, nom, adresse d’accueil, domaines des liens, domaines des
    images, un lien d’exemple.
-2. Ajouter **une ligne** à la liste `ADAPTERS` de `registry.ts`.
+2. Ajouter **une ligne** à la liste de `sourceAdapters`, dans `registry.ts`.
 3. Ajouter au fichier de tests de la famille la reconnaissance de ses liens.
 
 **Un site d’un nouveau genre** :
@@ -1445,7 +1462,7 @@ d’une suite d’images) :
    API publique ; de `lelscanfr.ts` (tout le chapitre dans une page) ou de
    `lelscans.ts` (une image par page du lecteur) pour un site qui se lit par
    ses pages, avec `html.ts` et `reader.ts`.
-2. Ajouter **une ligne** à la liste `ADAPTERS` de `registry.ts`.
+2. Ajouter **une ligne** à la liste de `sourceAdapters`, dans `registry.ts`.
 3. Écrire ses tests face à des réponses de la forme de celles du site,
    écrites à la main avec des noms inventés, avec un faux transport :
    reconnaissance des liens, ordre des pages, vérification du navigateur,

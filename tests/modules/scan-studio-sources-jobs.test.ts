@@ -427,6 +427,40 @@ describe("un lien suffit : le dossier et le chapitre se créent", () => {
     expect(assets()).toEqual([]);
   });
 
+  it("envoie la page du chapitre en Referer, pages et couverture, au seul adaptateur qui l’a déclaré", async () => {
+    const reader = "https://reader.example.org/c/42";
+    const declaring = (sendsReferer: boolean, number: string) =>
+      exampleAdapter(2, {
+        sendsReferer,
+        resolve: async () => ({
+          info: { series: "Série d’essai", chapterNumber: number, pageCount: 2, seriesCoverUrl: "https://img.example.org/p/99.png" },
+          pages: [1, 2].map((rank, index) => ({ index, url: `https://img.example.org/p/${rank}.png` })),
+          readerUrl: reader,
+        }),
+        describe: async () => ({ series: "Série d’essai", chapterNumber: number, pageCount: 2 }),
+      });
+
+    const sent = new Map<number, string | undefined>();
+    const declared = setup(2, (rank, request) => {
+      sent.set(rank, request.headers.referer);
+      return undefined;
+    }, declaring(true, "1"));
+    await declared.hub.importLinkToLibrary(LINK);
+    await declared.hub.imports.idle();
+    expect(Object.fromEntries(sent)).toEqual({ 1: reader, 2: reader, 99: reader });
+
+    // Le même chapitre chez un adaptateur qui ne l’a pas déclaré : aucun Referer, même si `readerUrl` est rempli.
+    sent.clear();
+    const plain = setup(2, (rank, request) => {
+      sent.set(rank, request.headers.referer);
+      return undefined;
+    }, declaring(false, "2"));
+    const job = await plain.hub.importLinkToLibrary(LINK);
+    await plain.hub.imports.idle();
+    expect(plain.hub.getLinkImport(job.id).state).toBe("done");
+    expect([...sent.values()].every((value) => value === undefined)).toBe(true);
+  });
+
   it("ne laisse ni dossier ni chapitre vide quand le lien ne peut pas être lu", async () => {
     const adapter = exampleAdapter(2, {
       describe: async () => {

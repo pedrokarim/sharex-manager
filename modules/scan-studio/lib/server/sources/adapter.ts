@@ -16,7 +16,7 @@
  *      thème Madara, `createWordpressReaderAdapter({…})` dans
  *      `wordpress-reader.ts` pour un site WordPress qui publie un chapitre
  *      comme un article fait d'une suite d'images ;
- *   2. ajouter UNE ligne à la liste `ADAPTERS` de `registry.ts`.
+ *   2. ajouter UNE ligne à la liste de `sourceAdapters`, dans `registry.ts`.
  *
  * Un site d'un nouveau genre :
  *
@@ -26,7 +26,7 @@
  *      `lelscans.ts` (une image par page du lecteur) pour un site qui se lit
  *      par ses pages. `html.ts` lit les balises, `reader.ts` lit une page et
  *      traduit sa réponse en cas d'erreur ;
- *   2. ajouter UNE ligne à la liste `ADAPTERS` de `registry.ts`.
+ *   2. ajouter UNE ligne à la liste de `sourceAdapters`, dans `registry.ts`.
  *
  * Rien d'autre : la page « Sources », la reconnaissance des liens, l'icône,
  * les réglages et l'import le prennent en compte d'eux-mêmes.
@@ -45,9 +45,16 @@
  * de confirmation d'âge n'est pas lu. `reader.ts` reconnaît ces réponses et
  * dit, dans le message, que le module ne passe pas outre.
  *
- * L'agent (`User-Agent`) reste celui de l'application. Aucun en-tête `Referer`
- * n'est envoyé : un site dont les images l'exigeraient pour une lecture
- * ordinaire serait à étudier à part, pas à imiter d'office.
+ * L'agent (`User-Agent`) reste celui de l'application. Par défaut, aucun
+ * en-tête `Referer` n'est envoyé. Un site qui refuse ses images à une
+ * requête sans `Referer` (protection contre l'affichage de ses images
+ * ailleurs que chez lui) s'étudie à part, et l'adaptateur le déclare par
+ * `sendsReferer` : le `Referer` est alors l'adresse de la page du site où
+ * l'image s'affiche (`ResolvedChapter.readerUrl`, la page d'accueil pour
+ * l'icône), ce qu'envoie un navigateur qui lit le chapitre. Jamais une autre
+ * adresse, jamais un domaine que l'adaptateur n'a pas déclaré : le client
+ * poli le refuse. Cela ne vaut que si la page elle-même se lit sans
+ * vérification, compte ni cookie.
  *
  * Un adaptateur ne fait AUCUNE requête par ses propres moyens : tout passe par
  * `context.fetcher`, qui n'appelle que les domaines déclarés, s'identifie,
@@ -134,6 +141,12 @@ export interface ResolvedChapter {
   info: ChapterInfo;
   /** Les pages, dans l'ordre de lecture du site. */
   pages: SourcePage[];
+  /**
+   * La page du site où s'affichent les images du chapitre. Envoyée en
+   * `Referer` avec chaque image et la couverture, seulement quand
+   * l'adaptateur déclare `sendsReferer`.
+   */
+  readerUrl?: string;
 }
 
 /** Ce que l'adaptateur reçoit pour travailler. */
@@ -168,6 +181,12 @@ export interface SourceAdapter {
   notes?: string;
   /** Délai minimal entre deux requêtes vers un même domaine ; celui de `fetcher.ts` par défaut. Jamais moins. */
   minDelayMs?: number;
+  /**
+   * Le site refuse ses images sans en-tête `Referer` : l'import envoie
+   * `readerUrl` avec chaque image, et la page d'accueil avec l'icône. À ne
+   * déclarer qu'après l'avoir constaté (voir plus haut).
+   */
+  sendsReferer?: boolean;
 
   /** Ce lien est-il celui d'un chapitre de ce site ? Sans aucune requête. */
   match(url: URL): boolean;
