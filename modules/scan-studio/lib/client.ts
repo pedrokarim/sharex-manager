@@ -7,7 +7,9 @@
  * correspond à une fonction exportée par le serveur, avec la même signature.
  */
 
+import { uploadFile } from "@/modules/clip-studio/lib/client";
 import type {
+  ChapterExportReport,
   ChapterSettings,
   ChapterView,
   EngineCatalogue,
@@ -148,6 +150,8 @@ export const api = {
    */
   importLinkToLibrary: (url: string) =>
     callModule<LinkImportJob & { folderId?: string; created?: { folder: boolean; chapter: boolean } }>("importLinkToLibrary", url),
+  /** Range un export de chapitre déjà déposé par `uploadChapterExport`. */
+  importChapterExport: (file: string) => callModule<ChapterExportReport>("importChapterExport", file),
   getLinkImport: (jobId: string) => callModule<LinkImportJob>("getLinkImport", jobId),
   cancelLinkImport: (jobId: string) => callModule<LinkImportJob>("cancelLinkImport", jobId),
 
@@ -188,6 +192,15 @@ export async function uploadImage(blob: Blob, name: string): Promise<UploadedFil
     throw new Error(payload?.error || `Envoi de « ${name} » impossible (HTTP ${response.status})`);
   }
   return { file: payload.file as string, name };
+}
+
+/**
+ * Dépose un export de chapitre (ZIP) dans les données du module, en morceaux
+ * au-delà de 48 Mo, et rend le nom du fichier déposé. Il ne passe pas par
+ * `callModule` : le proxy de Next tronque à 10 Mo le corps des requêtes qu'il voit.
+ */
+export async function uploadChapterExport(file: Blob, name: string, onProgress?: (ratio: number) => void): Promise<string> {
+  return (await uploadFile(file, name, onProgress, MODULE_NAME)).file;
 }
 
 /** Identifiant de 12 caractères, compatible avec `isId`. */

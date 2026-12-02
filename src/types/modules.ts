@@ -224,8 +224,15 @@ export interface ModuleConfig {
    * appelée par le serveur sans session, jamais par `call-function`.
    */
   functions?: Record<string, "user" | "admin" | "public">;
-  /** Autorise l'envoi direct de médias dans `data/assets/` du module. */
-  uploads?: { maxMb?: number; kinds?: ("image" | "video" | "audio")[] };
+  /**
+   * Autorise l'envoi direct de médias ou d'archives ZIP dans `data/assets/` du
+   * module. `maxMbByKind` donne à un type un autre plafond que `maxMb`.
+   */
+  uploads?: {
+    maxMb?: number;
+    kinds?: ("image" | "video" | "audio" | "archive")[];
+    maxMbByKind?: Partial<Record<"image" | "video" | "audio" | "archive", number>>;
+  };
   /**
    * Applique `processImage` à chaque capture envoyée, avec les réglages
    * enregistrés. Choix de l'administrateur, désactivé par défaut.

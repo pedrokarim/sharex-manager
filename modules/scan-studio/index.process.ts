@@ -22,6 +22,7 @@ import * as gallery from "./lib/server/gallery";
 import * as library from "./lib/server/library";
 import * as publicReading from "./lib/server/public";
 import * as sources from "./lib/server/sources";
+import { importUploadedChapterExport } from "./lib/server/sources/chapter-export";
 import * as translation from "./lib/server/translation";
 import * as detector from "./lib/server/detector";
 import { ensureDirs } from "./lib/store";
@@ -29,6 +30,7 @@ import { readDeeplBalance, scanStudioAiReport } from "./lib/server/ai-usage";
 import type { AiLimit, AiModuleReport } from "@/lib/ai-usage/types";
 import type { LinkImportReport } from "./lib/library-helpers";
 import type {
+  ChapterExportReport,
   AiCatalogue,
   AiPageVersion,
   AiReadingProposal,
@@ -322,6 +324,16 @@ export async function importFromLink(chapterId: string, url: string): Promise<Li
  */
 export async function importLinkToLibrary(url: string): Promise<LinkImportReport> {
   return sources.importLinkToLibrary(url);
+}
+
+/**
+ * Range un export de chapitre (ZIP préparé par l'extension SorryIDHMoney),
+ * déposé juste avant par la route d'envoi du module : `file` est le nom que
+ * cette route a rendu. Dossier de la série retrouvé ou créé, chapitre créé,
+ * pages dans l'ordre, couverture, origine. L'archive est effacée après lecture.
+ */
+export async function importChapterExport(file: string): Promise<ChapterExportReport> {
+  return importUploadedChapterExport(file);
 }
 
 export async function getLinkImport(jobId: string): Promise<LinkImportReport> {

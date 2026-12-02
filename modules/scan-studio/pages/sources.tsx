@@ -12,6 +12,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { useSession } from "@/lib/auth-client";
 import { cn } from "@/lib/utils";
+import { ChapterExportDropArea, ClearFinishedExports, EXPORT_DESCRIPTION, useChapterExportQueue } from "../components/library/chapter-export-dialog";
 import { LinkImportPanel } from "../components/library/link-import-panel";
 import { SourceIcon } from "../components/library/source-logo";
 import { ModuleShell } from "../components/module-shell";
@@ -23,8 +24,9 @@ import type { SourceStatus } from "../lib/types";
 let snapshot: SourceStatus[] | null = null;
 
 /**
- * « Import par lien » : le seul endroit où l'on récupère un chapitre par son
- * lien. En haut, le lien, son aperçu et le suivi ; en dessous, les sites gérés.
+ * « Importer » : le seul endroit où l'on récupère un chapitre par son lien.
+ * En haut, le lien, son aperçu et le suivi, puis le dépôt d'un export préparé
+ * par l'extension, pour un site qui refuse le serveur ; à côté, les sites gérés.
  * Ouverte depuis un chapitre (`?chapter=…`), les pages s'ajoutent à ce chapitre.
  */
 export default function SourcesPage() {
@@ -44,6 +46,7 @@ export default function SourcesPage() {
   const [targetNotice, setTargetNotice] = useState<FeedbackState | null>(null);
   // L'échec d'« Actualiser » s'affiche à côté du bouton ; sans liste du tout, la page le dit à sa place.
   const [refreshError, setRefreshError] = useState<FeedbackState | null>(null);
+  const exportQueue = useChapterExportQueue(() => {});
 
   useEffect(() => {
     if (!chapterId) {
@@ -117,7 +120,7 @@ export default function SourcesPage() {
   return (
     <MotionConfig reducedMotion="user">
       <ModuleShell
-        crumbs={target ? [{ label: chapterLabel(target), href: chapterHref(target.id) }, { label: "Import par lien" }] : [{ label: "Import par lien" }]}
+        crumbs={target ? [{ label: chapterLabel(target), href: chapterHref(target.id) }, { label: "Importer" }] : [{ label: "Importer" }]}
         actions={
           <>
             {sources !== null && <ActionStatus state={refreshError} className="max-w-40 sm:max-w-64" />}
@@ -134,9 +137,9 @@ export default function SourcesPage() {
               <Download aria-hidden className="size-5" />
             </span>
             <div className="min-w-0">
-              <h2 className="text-xl font-semibold tracking-tight">Import par lien</h2>
+              <h2 className="text-xl font-semibold tracking-tight">Importer</h2>
               <p className="max-w-3xl text-sm text-muted-foreground">
-                Le lien d’un chapitre suffit : le site est reconnu, les pages arrivent une à une et se rangent dans la bibliothèque.
+                Le lien d’un chapitre suffit : le site est reconnu, les pages arrivent une à une et se rangent dans la bibliothèque. Un site qui refuse le serveur se récupère par l’extension, puis se dépose ici en export.
               </p>
             </div>
           </div>
@@ -153,6 +156,21 @@ export default function SourcesPage() {
               <FormStatus state={targetNotice} className="pb-3" />
               <LinkImportPanel chapter={target ?? undefined} initialLink={example} onChanged={() => void refresh()} />
             </>
+          )}
+          {/* Un export porte sa série et son chapitre : il ne se range pas dans le chapitre ouvert. */}
+          {!target && !targetPending && (
+            <section className="mt-8 flex min-w-0 flex-col gap-3 border-t pt-6" aria-labelledby="scan-studio-export-drop">
+              <div className="flex min-w-0 items-start justify-between gap-3">
+                <div className="min-w-0 space-y-1">
+                  <h3 id="scan-studio-export-drop" className="text-base font-semibold">
+                    Depuis un export
+                  </h3>
+                  <p className="text-sm text-muted-foreground">{EXPORT_DESCRIPTION}</p>
+                </div>
+                <ClearFinishedExports queue={exportQueue} />
+              </div>
+              <ChapterExportDropArea queue={exportQueue} />
+            </section>
           )}
           </div>
 

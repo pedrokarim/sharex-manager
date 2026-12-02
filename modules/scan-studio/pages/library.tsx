@@ -4,10 +4,13 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AnimatePresence, MotionConfig, motion } from "framer-motion";
-import { BookOpenText, Cpu, Download, FolderOpen, FolderPlus, Pencil, RefreshCw, Trash2, Type } from "lucide-react";
+import { BookOpenText, Cpu, Download, FileArchive, FolderOpen, FolderPlus, Pencil, RefreshCw, Trash2, Type } from "lucide-react";
 import { toast } from "sonner";
 import { ActionStatus, useFeedback, type FeedbackState } from "@/components/feedback";
 import { Button } from "@/components/ui/button";
+import { DropZone } from "@/components/ui/drop-zone";
+import { Spinner } from "@/components/ui/spinner";
+import { ChapterExportDialog, isZipFile, useChapterExportQueue } from "../components/library/chapter-export-dialog";
 import { GalleryImportDialog } from "../components/library/gallery-import-dialog";
 import { ConfirmDeleteDialog, NameDialog } from "../components/library/library-dialogs";
 import { FOLDER_GRID, FolderGridSkeleton, LibraryNotice } from "../components/library/library-states";
@@ -36,6 +39,7 @@ export default function LibraryPage() {
   // L'échec d'une suppression s'affiche sur la carte du dossier ; une réussite la fait disparaître.
   const cardFeedback = useFeedback();
   const [cardTarget, setCardTarget] = useState<string | null>(null);
+  const [exportOpen, setExportOpen] = useState(false);
 
   const refresh = useCallback(async () => {
     try {
@@ -56,6 +60,13 @@ export default function LibraryPage() {
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  // Un export rangé crée ou remplit un dossier : la grille se relit.
+  const exportQueue = useChapterExportQueue(() => void refresh());
+  const dropExports = (files: File[]) => {
+    exportQueue.add(files);
+    setExportOpen(true);
+  };
 
   // Arrivée depuis la galerie : « Traduire dans Scan Studio ».
   useEffect(() => {
@@ -111,64 +122,78 @@ export default function LibraryPage() {
                 <Type className="h-4 w-4" />
               </Link>
             </Button>
-            <Button asChild variant="outline" className="gap-2">
+            {/* Sous 640 px, les boutons à libellé n'en gardent que l'icône : cinq libellés ne tiennent pas dans 390 px. */}
+            <Button asChild variant="outline" className="gap-2 max-sm:px-2.5" title="Importer">
               <Link href={SOURCES_PATH}>
                 <Download className="h-4 w-4" />
-                Import par lien
+                <span className="max-sm:sr-only">Importer</span>
               </Link>
             </Button>
-            <Button className="gap-2" onClick={() => naming.show({ mode: "create" })}>
+            <Button
+              variant="outline"
+              className="gap-2 max-sm:px-2.5"
+              aria-label="Déposer un export de chapitre"
+              title="Déposer un export de chapitre (ZIP de l’extension SorryIDHMoney)"
+              onClick={() => setExportOpen(true)}
+            >
+              {exportQueue.busy ? <Spinner aria-hidden className="size-4" /> : <FileArchive className="h-4 w-4" />}
+              <span className="max-sm:sr-only">Déposer un export</span>
+            </Button>
+            <Button className="gap-2 max-sm:px-2.5" title="Nouveau dossier" onClick={() => naming.show({ mode: "create" })}>
               <FolderPlus className="h-4 w-4" />
-              Nouveau dossier
+              <span className="max-sm:sr-only">Nouveau dossier</span>
             </Button>
           </>
         }
       >
-        {folders === null ? (
-          failed ? (
-            <LibraryNotice icon={BookOpenText} title="Bibliothèque indisponible" text={loadError ?? "Les dossiers n’ont pas pu être chargés."}>
-              <Button variant="outline" size="sm" className="gap-2" onClick={() => void refresh()}>
-                <RefreshCw className="h-4 w-4" />
-                Réessayer
+        {/* Un export de chapitre glissé sur la bibliothèque s'y range, comme par la fenêtre de dépôt. */}
+        <DropZone onFiles={dropExports} accept={isZipFile} label="Déposer pour ranger ces chapitres">
+          {folders === null ? (
+            failed ? (
+              <LibraryNotice icon={BookOpenText} title="Bibliothèque indisponible" text={loadError ?? "Les dossiers n’ont pas pu être chargés."}>
+                <Button variant="outline" size="sm" className="gap-2" onClick={() => void refresh()}>
+                  <RefreshCw className="h-4 w-4" />
+                  Réessayer
+                </Button>
+              </LibraryNotice>
+            ) : (
+              <FolderGridSkeleton />
+            )
+          ) : folders.length === 0 ? (
+            <LibraryNotice
+              icon={BookOpenText}
+              title="Créez votre premier dossier"
+              text="Un dossier réunit les chapitres d’une série. Vous y déposerez ensuite les pages à traduire, chapitre par chapitre."
+            >
+              <Button className="gap-2" onClick={() => naming.show({ mode: "create" })}>
+                <FolderPlus className="h-4 w-4" />
+                Nouveau dossier
               </Button>
             </LibraryNotice>
           ) : (
-            <FolderGridSkeleton />
-          )
-        ) : folders.length === 0 ? (
-          <LibraryNotice
-            icon={BookOpenText}
-            title="Créez votre premier dossier"
-            text="Un dossier réunit les chapitres d’une série. Vous y déposerez ensuite les pages à traduire, chapitre par chapitre."
-          >
-            <Button className="gap-2" onClick={() => naming.show({ mode: "create" })}>
-              <FolderPlus className="h-4 w-4" />
-              Nouveau dossier
-            </Button>
-          </LibraryNotice>
-        ) : (
-          <ul className={FOLDER_GRID}>
-            <AnimatePresence initial={false}>
-              {folders.map((folder) => (
-                <motion.li
-                  key={folder.id}
-                  layout
-                  initial={{ opacity: 0, scale: 0.96 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  exit={{ opacity: 0, scale: 0.94 }}
-                  transition={{ duration: 0.18 }}
-                >
-                  <FolderCard
-                    folder={folder}
-                    status={cardTarget === folder.id ? cardFeedback.state : null}
-                    onRename={() => naming.show({ mode: "rename", folder })}
-                    onDelete={() => deleting.show(folder)}
-                  />
-                </motion.li>
-              ))}
-            </AnimatePresence>
-          </ul>
-        )}
+            <ul className={FOLDER_GRID}>
+              <AnimatePresence initial={false}>
+                {folders.map((folder) => (
+                  <motion.li
+                    key={folder.id}
+                    layout
+                    initial={{ opacity: 0, scale: 0.96 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={{ opacity: 0, scale: 0.94 }}
+                    transition={{ duration: 0.18 }}
+                  >
+                    <FolderCard
+                      folder={folder}
+                      status={cardTarget === folder.id ? cardFeedback.state : null}
+                      onRename={() => naming.show({ mode: "rename", folder })}
+                      onDelete={() => deleting.show(folder)}
+                    />
+                  </motion.li>
+                ))}
+              </AnimatePresence>
+            </ul>
+          )}
+        </DropZone>
       </ModuleShell>
 
       {/* Sans chapitre d'accueil : le chapitre se range dans le dossier de sa série, créés au besoin. */}
@@ -200,6 +225,8 @@ export default function LibraryPage() {
         }
         onConfirm={() => doomed && void deleteFolder(doomed)}
       />
+
+      <ChapterExportDialog open={exportOpen} onOpenChange={setExportOpen} queue={exportQueue} />
 
       <GalleryImportDialog
         files={galleryFiles}

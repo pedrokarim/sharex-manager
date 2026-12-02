@@ -17,8 +17,12 @@
   "uploads": {
     "maxMb": 40,
     "kinds": [
-      "image"
-    ]
+      "image",
+      "archive"
+    ],
+    "maxMbByKind": {
+      "archive": 300
+    }
   },
   "functions": {
     "listFolders": "user",
@@ -58,6 +62,7 @@
     "getLinkImport": "user",
     "cancelLinkImport": "user",
     "importLinkToLibrary": "user",
+    "importChapterExport": "user",
     "listFonts": "user",
     "getFontFile": "user",
     "getFontUsage": "user",
@@ -98,7 +103,7 @@
     },
     {
       "path": "sources",
-      "title": "Sources",
+      "title": "Importer",
       "component": "pages/sources.tsx"
     },
     {

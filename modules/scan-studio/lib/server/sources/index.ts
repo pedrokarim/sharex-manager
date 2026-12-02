@@ -9,23 +9,14 @@
  */
 
 import type { LinkImportReport } from "../../library-helpers";
-import type { LinkPreview, SourceLanguage, SourceStatus } from "../../types";
-import * as library from "../library";
+import type { LinkPreview, SourceStatus } from "../../types";
 import { SourceError, toSourceError, type SourceAdapter, type SourceContext } from "./adapter";
 import { PoliteFetcher, systemClock, type Clock, type Transport } from "./fetcher";
 import { fetchSourceIcon, storeIcon } from "./icons";
 import { ImportManager, recordSourceFailure, toPreview } from "./jobs";
+import { placeChapter } from "./placement";
 import { ADAPTERS, detect, getAdapter } from "./registry";
 import { readSourceState, sourceStatus, updateSourceState } from "./settings";
-
-/** Langue source du module pour un code de langue de site : « en », « ja », « zh-hk »… */
-function sourceLanguageOf(code: string | undefined): SourceLanguage | null {
-  const value = code?.toLowerCase() ?? "";
-  if (value === "en" || value === "ja" || value === "ko") return value;
-  if (value === "zh-hk" || value === "zh-tw" || value === "zh-hant") return "zh-Hant";
-  if (value === "zh" || value === "zh-hans" || value === "zh-cn") return "zh-Hans";
-  return null;
-}
 
 /** Après un échec, l'icône n'est pas redemandée d'elle-même avant ce délai. */
 const ICON_RETRY_MS = 24 * 60 * 60 * 1000;
@@ -164,36 +155,19 @@ export class SourceHub {
    */
   async importLinkToLibrary(rawUrl: unknown): Promise<LinkImportReport> {
     const preview = await this.previewLink(rawUrl);
-    const seriesName = (preview.series?.trim() || `Imports ${preview.source.name}`).slice(0, 120);
-    const number = (preview.chapterNumber?.trim() || "1").slice(0, 20);
-
-    const wanted = seriesName.toLocaleLowerCase("fr");
-    const known = library.listFolders().find((folder) => folder.name.trim().toLocaleLowerCase("fr") === wanted);
-    const folder = known ? library.getFolder(known.id).folder : library.createFolder({ name: seriesName });
-    const created = { folder: !known, chapter: false };
-
-    const existing = known ? library.getFolder(folder.id).chapters.find((chapter) => chapter.number === number) : undefined;
-    if (existing && existing.pageCount > 0) {
-      throw new Error(`Le chapitre ${number} de « ${seriesName} » est déjà dans la bibliothèque, avec ses pages.`);
-    }
-    let chapterId = existing?.id;
+    const placement = placeChapter({
+      series: preview.series,
+      chapterNumber: preview.chapterNumber,
+      chapterTitle: preview.chapterTitle,
+      language: preview.language,
+      fallbackSeries: `Imports ${preview.source.name}`,
+    });
     try {
-      if (!chapterId) {
-        const chapter = library.createChapter(folder.id, { number, title: preview.chapterTitle });
-        chapterId = chapter.id;
-        created.chapter = true;
-        // La langue annoncée par le site devient la langue source du chapitre.
-        const language = sourceLanguageOf(preview.language);
-        if (language && language !== chapter.settings.sourceLanguage) {
-          library.updateChapter(chapter.id, { settings: { ...chapter.settings, sourceLanguage: language } });
-        }
-      }
-      const job = this.imports.start(chapterId, rawUrl);
-      return { ...job, folderId: folder.id, created };
+      const job = this.imports.start(placement.chapterId, rawUrl);
+      return { ...job, folderId: placement.folder.id, created: placement.created };
     } catch (error) {
       // L'import n'a pas démarré : on ne laisse pas un chapitre ou un dossier vide derrière soi.
-      if (created.chapter && chapterId) library.deleteChapter(chapterId);
-      if (created.folder) library.deleteFolder(folder.id);
+      placement.discard();
       throw error;
     }
   }

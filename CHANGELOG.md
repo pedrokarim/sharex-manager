@@ -7,6 +7,14 @@ politique complète se trouve dans [`docs/versioning.md`](docs/versioning.md).
 
 ### Added
 
+- Scan Studio : dépôt d’un export de chapitre, le ZIP que l’extension
+  SorryIDHMoney prépare dans le navigateur quand un site refuse l’adresse du
+  serveur. Le bouton « Déposer un export » de la bibliothèque, un ZIP glissé
+  sur la page ou la zone « Depuis un export » de la page « Importer » range le chapitre comme un import par lien : dossier de
+  la série retrouvé ou créé, pages dans l’ordre, couverture, origine lue dans
+  le ZIP. Chaque fichier déposé affiche son état, puis le chapitre où il a été
+  rangé ou la raison du refus. La route d’envoi des modules accepte les
+  archives ZIP (type `archive`, avec son propre plafond par `maxMbByKind`).
 - Scan Studio, sources : nouvelle source « Scan Read », chapitres en anglais,
   importés par leur lien. Son domaine se règle par SCAN_READ_HOST (et
   SCAN_READ_EXAMPLE pour le lien d’exemple) ; sans cette variable, la source

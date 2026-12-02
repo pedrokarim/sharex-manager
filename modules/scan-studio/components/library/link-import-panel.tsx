@@ -61,7 +61,7 @@ function stepLabel(job: LinkImportReport): string {
  * et dit ce que le lien désigne, on confirme, puis les pages arrivent une à
  * une. Rien n'est téléchargé avant le clic sur « Récupérer ».
  *
- * C'est une section de la page « Import par lien », pas une fenêtre : il n'y
+ * C'est une section de la page « Importer », pas une fenêtre : il n'y
  * a qu'un endroit où l'on importe par lien.
  */
 export function LinkImportPanel({ chapter, initialLink, onChanged }: LinkImportPanelProps) {

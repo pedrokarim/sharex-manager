@@ -322,8 +322,9 @@ export class ImportManager {
 /**
  * Écrit la couverture d'une série dans `assets/` et rend son nom. Elle est
  * ouverte comme une page : ce qui n'est pas une image acceptée ne reste pas.
+ * Reprise par le dépôt d'un export de chapitre.
  */
-async function storeCover(buffer: Buffer): Promise<string> {
+export async function storeCover(buffer: Buffer): Promise<string> {
   const extension = EXTENSIONS[(await sharp(buffer).metadata()).format ?? ""];
   if (!extension) throw new Error("format non accepté");
   const file = newAssetName(extension);
@@ -349,10 +350,16 @@ async function fetchPlainPage(fetcher: PoliteFetcher, url: string, index: number
 /**
  * Écrit une page reçue dans `assets/`, sous un nom du même gabarit que ceux de
  * la route d'envoi, puis l'ouvre comme `importPages` le fera : ce qui n'est pas
- * une image acceptée ne reste pas sur le disque.
+ * une image acceptée ne reste pas sur le disque. Reprise par le dépôt d'un
+ * export de chapitre : `origin` dit d'où vient la page dans le message de refus.
  */
-async function storePage(buffer: Buffer, index: number, total: number): Promise<UploadedFile> {
-  const refused = () => new SourceError("site-error", `Ce que le site a rendu pour la page ${index + 1} n’est pas une image lisible (PNG, JPEG, WebP ou GIF).`);
+export async function storePage(
+  buffer: Buffer,
+  index: number,
+  total: number,
+  origin = `Ce que le site a rendu pour la page ${index + 1}`
+): Promise<UploadedFile> {
+  const refused = () => new SourceError("site-error", `${origin} n’est pas une image lisible (PNG, JPEG, WebP ou GIF).`);
   let extension: AssetExtension | undefined;
   try {
     extension = EXTENSIONS[(await sharp(buffer).metadata()).format ?? ""];

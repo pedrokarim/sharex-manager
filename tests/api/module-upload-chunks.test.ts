@@ -10,14 +10,17 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-const { authMock } = vi.hoisted(() => ({ authMock: vi.fn() }));
+const { authMock, moduleConfig } = vi.hoisted(() => ({
+  authMock: vi.fn(),
+  moduleConfig: { current: { maxMb: 1, kinds: ["video"] } as Record<string, unknown> },
+}));
 
 vi.mock("@/lib/auth", () => ({ auth: { api: { getSession: authMock } }, trustedOrigins: ["https://sxm.ascencia.re"] }));
 vi.mock("next/headers", () => ({ headers: vi.fn(async () => new Headers()) }));
 vi.mock("@/lib/modules/module-manager.api", () => ({
   apiModuleManager: {
     ensureInitialized: vi.fn(async () => undefined),
-    getModules: vi.fn(async () => [{ name: "clipx", enabled: true, uploads: { maxMb: 1, kinds: ["video"] } }]),
+    getModules: vi.fn(async () => [{ name: "clipx", enabled: true, uploads: moduleConfig.current }]),
   },
 }));
 
@@ -60,6 +63,7 @@ beforeEach(() => {
   vi.spyOn(process, "cwd").mockReturnValue(root);
   authMock.mockReset();
   authMock.mockResolvedValue({ user: { id: "user-1" } });
+  moduleConfig.current = { maxMb: 1, kinds: ["video"] };
 });
 
 afterEach(() => {
@@ -144,5 +148,46 @@ describe("envoi en morceaux", () => {
     expect((await post(chunkRequest({ upload: "../../etc", chunk: 0, of: 1, size: file.length, name: "x" }, file))).status).toBe(400);
     authMock.mockResolvedValue(null);
     expect((await post(chunkRequest({ upload: ID, chunk: 0, of: 1, size: file.length, name: "x" }, file))).status).toBe(401);
+  });
+});
+
+describe("plafond par type", () => {
+  /** En-tête local d'une archive ZIP, complété jusqu'à `size` octets. */
+  const zip = (size: number) => {
+    const body = Buffer.alloc(size, 7);
+    Buffer.from([0x50, 0x4b, 0x03, 0x04]).copy(body);
+    return body;
+  };
+  /** Début d'un PNG, complété jusqu'à `size` octets. */
+  const png = (size: number) => {
+    const body = Buffer.alloc(size, 7);
+    Buffer.from([0x89, 0x50, 0x4e, 0x47]).copy(body);
+    return body;
+  };
+
+  beforeEach(() => {
+    moduleConfig.current = { maxMb: 1, kinds: ["image", "archive"], maxMbByKind: { archive: 3 } };
+  });
+
+  it("accepte une archive au-delà du plafond des images, sous le sien", async () => {
+    const file = zip(2 * 1024 * 1024);
+    const response = await post(chunkRequest({ upload: ID, chunk: 0, of: 1, size: file.length, name: "chapitre.sxm.zip" }, file));
+    expect(response.status).toBe(200);
+    expect(response.body).toMatchObject({ kind: "archive", size: file.length });
+    expect(response.body.file).toMatch(/\.zip$/);
+  });
+
+  it("garde le plafond des images pour une image, même quand celui des archives est plus haut", async () => {
+    const file = png(2 * 1024 * 1024);
+    const response = await post(chunkRequest({ upload: ID, chunk: 0, of: 1, size: file.length, name: "page.png" }, file));
+    expect(response.status).toBe(413);
+    expect(fs.existsSync(path.join(root, "modules", "clipx", "data", "assets"))).toBe(false);
+  });
+
+  it("refuse une archive à un module qui ne les accepte pas", async () => {
+    moduleConfig.current = { maxMb: 5, kinds: ["image"] };
+    const file = zip(1000);
+    const response = await post(chunkRequest({ upload: ID, chunk: 0, of: 1, size: file.length, name: "x.zip" }, file));
+    expect(response.status).toBe(415);
   });
 });

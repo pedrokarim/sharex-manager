@@ -10,7 +10,7 @@ import { apiModuleManager } from "@/lib/modules/module-manager.api";
 import { isTrustedOrigin } from "@/lib/api-guard";
 
 /**
- * Dépose un média (image, vidéo, son) dans les données d'un module.
+ * Dépose un média (image, vidéo, son) ou une archive ZIP dans les données d'un module.
  *
  * Les médias lourds ne passent pas par `call-function` : en base64 dans du
  * JSON, un fichier de 50 Mo en pèse 67 et reste entièrement en mémoire. Ici,
@@ -18,6 +18,8 @@ import { isTrustedOrigin } from "@/lib/api-guard";
  *
  * Un module l'autorise en déclarant `uploads` dans `module.json` :
  * `{ "uploads": { "maxMb": 95, "kinds": ["image", "video", "audio"] } }`.
+ * `maxMbByKind` donne à un type un plafond différent de `maxMb` :
+ * `{ "maxMb": 40, "kinds": ["image", "archive"], "maxMbByKind": { "archive": 300 } }`.
  *
  * Un fichier plus lourd qu'une requête ne peut l'être (Cloudflare refuse plus
  * de 100 Mo par requête) arrive en morceaux : `?upload=<id>&chunk=<n>&of=<total>
@@ -26,7 +28,36 @@ import { isTrustedOrigin } from "@/lib/api-guard";
  * et le type, puis range le fichier comme un envoi ordinaire.
  */
 
-type MediaKind = "image" | "video" | "audio";
+type MediaKind = "image" | "video" | "audio" | "archive";
+
+const MIB = 1024 * 1024;
+
+/** Ce qu'un module accepte : les types, et le plafond de chacun. */
+interface UploadRules {
+  kinds: MediaKind[];
+  /** Plafond d'un type, en Mo. */
+  maxMbOf: (kind: MediaKind) => number;
+  /** Le plus grand des plafonds : la seule borne connue avant de lire le type. */
+  maxMb: number;
+}
+
+function uploadRules(uploads: { maxMb?: number; kinds?: MediaKind[]; maxMbByKind?: Partial<Record<MediaKind, number>> }): UploadRules {
+  const kinds = uploads.kinds ?? ["image"];
+  const maxMbOf = (kind: MediaKind) => Math.min(uploads.maxMbByKind?.[kind] ?? uploads.maxMb ?? 50, 500);
+  return { kinds, maxMbOf, maxMb: Math.max(...kinds.map(maxMbOf)) };
+}
+
+/** La réponse de refus si le type n'est pas accepté ou si le fichier dépasse le plafond de son type ; `null` sinon. */
+function refusal(detected: { kind: MediaKind } | null, rules: UploadRules, size: number): NextResponse | null {
+  if (!detected || !rules.kinds.includes(detected.kind)) {
+    return NextResponse.json({ error: "Type de fichier non accepté par ce module" }, { status: 415 });
+  }
+  const limit = rules.maxMbOf(detected.kind);
+  if (size > limit * MIB) {
+    return NextResponse.json({ error: `Fichier trop lourd (${limit} Mo maximum)` }, { status: 413 });
+  }
+  return null;
+}
 
 /** Signatures reconnues, lues sur les premiers octets du fichier. */
 function sniff(head: Buffer): { kind: MediaKind; extension: string } | null {
@@ -45,6 +76,8 @@ function sniff(head: Buffer): { kind: MediaKind; extension: string } | null {
   if (head[0] === 0x1a && head[1] === 0x45 && head[2] === 0xdf && head[3] === 0xa3) {
     return { kind: "video", extension: "webm" };
   }
+  // ZIP : en-tête local du premier fichier de l'archive.
+  if (ascii(0, "PK") && head[2] === 0x03 && head[3] === 0x04) return { kind: "archive", extension: "zip" };
   if (ascii(4, "ftyp")) {
     const brand = head.subarray(8, 12).toString("latin1");
     if (brand.startsWith("M4A")) return { kind: "audio", extension: "m4a" };
@@ -112,7 +145,7 @@ function sweepChunks(dir: string, now = Date.now()): { files: string[]; bytes: n
 }
 
 /** Range un fichier reçu en entier : type reconnu sur ses premiers octets, nom tiré au hasard. */
-function storeAssembled(moduleName: string, source: string, kinds: MediaKind[], size: number, originalName: string) {
+function storeAssembled(moduleName: string, source: string, rules: UploadRules, size: number, originalName: string) {
   const head = Buffer.alloc(16);
   const handle = fs.openSync(source, "r");
   try {
@@ -121,9 +154,10 @@ function storeAssembled(moduleName: string, source: string, kinds: MediaKind[], 
     fs.closeSync(handle);
   }
   const detected = sniff(head);
-  if (!detected || !kinds.includes(detected.kind)) {
+  const refused = refusal(detected, rules, size);
+  if (refused || !detected) {
     fs.rmSync(source, { force: true });
-    return NextResponse.json({ error: "Type de fichier non accepté par ce module" }, { status: 415 });
+    return refused!;
   }
   const assetsDir = path.join(process.cwd(), "modules", moduleName, "data", "assets");
   fs.mkdirSync(assetsDir, { recursive: true });
@@ -156,7 +190,8 @@ function originalName(request: NextRequest): string {
 }
 
 /** Un morceau d'un envoi découpé, ajouté à la suite des précédents, dans l'ordre. */
-async function receiveChunk(request: NextRequest, moduleName: string, userId: string, maxBytes: number, maxMb: number, kinds: MediaKind[]) {
+async function receiveChunk(request: NextRequest, moduleName: string, userId: string, rules: UploadRules) {
+  const maxBytes = rules.maxMb * MIB;
   const query = request.nextUrl.searchParams;
   const uploadId = query.get("upload") ?? "";
   const index = Number(query.get("chunk"));
@@ -169,7 +204,7 @@ async function receiveChunk(request: NextRequest, moduleName: string, userId: st
     return NextResponse.json({ error: "Morceau d'envoi invalide" }, { status: 400 });
   }
   if (size > maxBytes) {
-    return NextResponse.json({ error: `Fichier trop lourd (${maxMb} Mo maximum)` }, { status: 413 });
+    return NextResponse.json({ error: `Fichier trop lourd (${rules.maxMb} Mo maximum)` }, { status: 413 });
   }
   const declared = Number(request.headers.get("content-length"));
   if (!Number.isFinite(declared) || declared <= 0) {
@@ -263,10 +298,11 @@ async function receiveChunk(request: NextRequest, moduleName: string, userId: st
       } finally {
         fs.closeSync(handle);
       }
-      const detected = sniff(head);
-      if (!detected || !kinds.includes(detected.kind)) {
+      // Le plafond du type se vérifie ici aussi : la taille annoncée est celle du fichier entier.
+      const refused = refusal(sniff(head), rules, size);
+      if (refused) {
         abandon();
-        return NextResponse.json({ error: "Type de fichier non accepté par ce module" }, { status: 415 });
+        return refused;
       }
     }
 
@@ -280,7 +316,7 @@ async function receiveChunk(request: NextRequest, moduleName: string, userId: st
       fs.rmSync(partFile, { force: true });
       return NextResponse.json({ error: "Envoi incomplet : recommencez" }, { status: 400 });
     }
-    return storeAssembled(moduleName, partFile, kinds, size, state.name);
+    return storeAssembled(moduleName, partFile, rules, size, state.name);
   });
 }
 
@@ -306,7 +342,7 @@ export async function POST(
   await apiModuleManager.ensureInitialized();
   const config = (await apiModuleManager.getModules()).find(
     (module) => module.name === moduleName && module.enabled
-  ) as (Record<string, any> & { uploads?: { maxMb?: number; kinds?: MediaKind[] } }) | undefined;
+  ) as (Record<string, any> & { uploads?: { maxMb?: number; kinds?: MediaKind[]; maxMbByKind?: Partial<Record<MediaKind, number>> } }) | undefined;
   if (!config?.uploads) {
     return NextResponse.json(
       { error: "Ce module n'accepte pas de fichiers" },
@@ -314,11 +350,11 @@ export async function POST(
     );
   }
 
-  const maxBytes = Math.min(config.uploads.maxMb ?? 50, 500) * 1024 * 1024;
-  const kinds = config.uploads.kinds ?? ["image"];
+  const rules = uploadRules(config.uploads);
+  const maxBytes = rules.maxMb * MIB;
 
   if (request.nextUrl.searchParams.has("upload")) {
-    return receiveChunk(request, moduleName, session.user.id, maxBytes, config.uploads.maxMb ?? 50, kinds);
+    return receiveChunk(request, moduleName, session.user.id, rules);
   }
 
   // `formData()` charge tout le corps en mémoire : la taille doit être
@@ -330,7 +366,7 @@ export async function POST(
   // L'envoi d'un seul tenant passe tout le corps en mémoire : au-delà d'un morceau, c'est l'envoi en morceaux.
   if (declared > Math.min(maxBytes, CHUNK_MAX_BYTES) + 64 * 1024) {
     return NextResponse.json(
-      { error: `Fichier trop lourd (${config.uploads.maxMb ?? 50} Mo maximum)` },
+      { error: `Fichier trop lourd (${rules.maxMb} Mo maximum)` },
       { status: 413 }
     );
   }
@@ -347,19 +383,15 @@ export async function POST(
   }
   if (file.size > maxBytes) {
     return NextResponse.json(
-      { error: `Fichier trop lourd (${config.uploads.maxMb ?? 50} Mo maximum)` },
+      { error: `Fichier trop lourd (${rules.maxMb} Mo maximum)` },
       { status: 413 }
     );
   }
 
   const head = Buffer.from(await file.slice(0, 16).arrayBuffer());
   const detected = sniff(head);
-  if (!detected || !kinds.includes(detected.kind)) {
-    return NextResponse.json(
-      { error: "Type de fichier non accepté par ce module" },
-      { status: 415 }
-    );
-  }
+  const refused = refusal(detected, rules, file.size);
+  if (refused || !detected) return refused!;
 
   const assetsDir = path.join(process.cwd(), "modules", moduleName, "data", "assets");
   fs.mkdirSync(assetsDir, { recursive: true });

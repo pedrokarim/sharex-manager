@@ -1338,6 +1338,29 @@ Ce que chaque réponse devient :
 | HTTP 429 | `rate-limited`, après l’attente indiquée |
 | HTTP 5xx, connexion perdue | `site-error`, après des tentatives comptées |
 
+**Quand un site refuse le serveur.** Certains sites, derrière Cloudflare,
+refusent pages et images à l’adresse du serveur alors qu’ils servent
+normalement le navigateur. L’extension SorryIDHMoney (module
+`sharex-exporter`) lit alors le chapitre ouvert dans le navigateur et en
+télécharge un ZIP, `<série> - Chapitre <numéro>.sxm.zip`. Dans la
+bibliothèque, le bouton « Déposer un export », un ZIP glissé sur la page ou
+la zone « Depuis un export » en bas de la page « Importer »
+le range comme un import par lien : dossier retrouvé par son nom ou créé,
+chapitre créé, pages dans l’ordre, couverture du dossier s’il n’en a pas.
+L’origine du chapitre (site, adresse, équipe créditée) est lue telle quelle
+dans la fiche, sans passer par un adaptateur : un ZIP de Scan Read se dépose
+même quand `SCAN_READ_HOST` n’est pas réglé. À sa racine, le ZIP contient
+`sharex-export.json` (format `sharex-manager/chapter-export`, version 1 :
+série, numéro, titre, langue, crédit, source, `pages` dans l’ordre de
+lecture, `cover` facultative) et les images que la fiche nomme ; le détail
+du format est en tête de `lib/server/sources/chapter-export.ts`. Le serveur
+refuse un autre format, une version plus récente, une page nommée avec un
+chemin ou absente de l’archive, plus de 300 pages, un ZIP de plus de 300 Mo
+et une page de plus de 40 Mo une fois décompressée ; un refus ne laisse ni
+image, ni chapitre, ni dossier. L’archive passe par la route d’envoi du
+module (type `archive`, en morceaux au-delà de 48 Mo), puis
+`importChapterExport` la lit et l’efface.
+
 ### 19.5 Les cas d’erreur
 
 Chaque refus a son cas, et l’interface a un message pour chacun : on ne dit
@@ -1415,7 +1438,7 @@ Les règles du travail :
 
 ### 19.7 Sites gérés et icônes
 
-Sous le lien, la page « Import par lien » (`/m/scan-studio/sources`) montre
+Sous le lien, la page « Importer » (`/m/scan-studio/sources`) montre
 une ligne par adaptateur : l’icône du
 site, son nom, les domaines reconnus, un exemple de lien, ses notes, s’il est
 activé, le dernier import réussi et le dernier échec. Un administrateur peut

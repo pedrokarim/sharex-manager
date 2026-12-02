@@ -401,6 +401,22 @@ export interface LinkImportJob {
   updatedAt: number;
 }
 
+/** Compte rendu du dépôt d'un export de chapitre (ZIP préparé par l'extension SorryIDHMoney). */
+export interface ChapterExportReport {
+  folderId: string;
+  folderName: string;
+  chapterId: string;
+  chapterNumber: string;
+  chapterTitle?: string;
+  pageCount: number;
+  /** Ce que le dépôt a créé : rien si le dossier et le chapitre (vide) existaient déjà. */
+  created: { folder: boolean; chapter: boolean };
+  /** La couverture de l'export est devenue celle du dossier. */
+  coverSet: boolean;
+  /** Le site d'origine, tel que la fiche le nomme. */
+  source?: string;
+}
+
 // ─── Traduction ──────────────────────────────────────────────────
 
 export type TranslationEngineId = "deepl" | "libretranslate" | "mymemory";

@@ -102,7 +102,8 @@ const ModuleConfigSchema = z.object({
   uploads: z
     .object({
       maxMb: z.number().positive().optional(),
-      kinds: z.array(z.enum(["image", "video", "audio"])).optional(),
+      kinds: z.array(z.enum(["image", "video", "audio", "archive"])).optional(),
+      maxMbByKind: z.partialRecord(z.enum(["image", "video", "audio", "archive"]), z.number().positive()).optional(),
     })
     .optional(),
   autoProcess: z.boolean().optional(),
