@@ -6,6 +6,7 @@ import { SearchForm } from "./search-form";
 import { BreadcrumbNav, type BreadcrumbModule } from "../breadcrumb";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
+import { ActivityIndicator } from "../jobs/activity-indicator";
 
 interface SidebarHeaderProps {
   /** Afficher la barre de recherche */
@@ -58,6 +59,9 @@ export function SidebarHeader({
             <SearchForm className="min-w-0 w-full sm:ml-auto sm:w-[280px] lg:w-[320px] xl:w-[360px]" />
           )}
         </div>
+
+        {/* Tâches longues de toute l'application, depuis n'importe quelle page. */}
+        <ActivityIndicator />
       </div>
     </header>
   );
