@@ -124,7 +124,7 @@ export function TranslateDialog({ open, onOpenChange, chapterId, pages }: Transl
           {candidates.length === 0 ? (
             <p className="text-sm text-muted-foreground">Aucune page à traduire dans ce chapitre.</p>
           ) : (
-            <PagePicker pages={candidates} selected={selected} onChange={setSelected} purpose="cochées" />
+            <PagePicker pages={candidates} selected={selected} onChange={setSelected} purpose="à traduire" />
           )}
 
           {selected.size === 0 ? (
@@ -163,7 +163,7 @@ export function TranslateDialog({ open, onOpenChange, chapterId, pages }: Transl
               ) : plan.model ? (
                 <p className="text-sm leading-6 tabular-nums">
                   <span className="font-medium">{formatNumber(toAi)}</span> {toAi < 2 ? "zone part" : "zones partent"} chez <span className="font-medium">{plan.model}</span>, regroupées en{" "}
-                  {countLabel(plan.batches, "appel", "appels")}, deux à la fois.
+                  {plan.batches < 2 ? "un appel." : `${countLabel(plan.batches, "appel", "appels")}, deux à la fois.`}
                 </p>
               ) : null}
               {noModel ? (

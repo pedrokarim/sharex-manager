@@ -176,7 +176,7 @@ export function batchPrompt(input: BatchPromptInput): string {
     `You translate the lettering of ${FORMAT_LABELS[input.format]}${input.series ? ` titled ${JSON.stringify(input.series)}` : ""} from ${languageName(input.source)} into ${languageName(input.target)}.`,
     "The zones in <zones> are consecutive, in reading order, across one or more pages. Translate every zone, keeping the story, the speakers and the tone consistent from one zone to the next.",
     "Write natural, concise comic dialogue that fits in a balloon, in the register of each zone's kind. Keep names, numbers and honorific nuance. Never add notes, explanations or the original text.",
-    ...(french ? ["Use French typography: a no-break space before : ; ! ? and inside « », the ellipsis character …, no em dash."] : []),
+    ...(french ? ["Use French punctuation: « » quotes, the ellipsis character …, no em dash. Write ordinary spaces only, never escape sequences: no-break spaces are added afterwards."] : []),
     "A zone that carries `rejected` and `why` was translated before and that answer was refused for the reason given: translate it again and fix that problem.",
     "<before> and <after> are the lines just around these zones, for context only: do not translate them.",
     "When a term of <glossary> appears, use its imposed translation; a term marked keep is a proper noun to leave as written.",

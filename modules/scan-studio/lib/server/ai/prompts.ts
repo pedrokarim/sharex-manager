@@ -62,6 +62,10 @@ function dataBlock(value: unknown): string {
 /** Texte rendu par un modèle : sans caractère de contrôle (le retour à la ligne reste), borné. */
 export function cleanAnswer(text: string): string {
   return text
+    // Une espace insécable écrite comme une séquence d'échappement abîmée
+    // («   » en toutes lettres, ou un caractère de contrôle suivi de « a0 »)
+    // redevient une espace : la typographie est posée ensuite par le code.
+    .replace(/\\u(?:00a0|202f)|[\u0000-\u001f](?:a0|202f)(?![0-9a-f])/gi, " ")
     .replace(/\r\n?/g, "\n")
     .replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u2028\u2029]/g, " ")
     .trim()

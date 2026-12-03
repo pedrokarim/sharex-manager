@@ -261,6 +261,13 @@ describe("traduction par l'IA : lots et contrôles", () => {
       ["z1", "A"],
     ]);
     expect(() => parseBatchAnswer("pas de JSON", 1)).toThrow(/format attendu/);
+    // Une espace insécable mal échappée par le modèle redevient une espace.
+    expect(parseBatchAnswer(JSON.stringify({ translations: [{ id: "z1", text: "stupide\u0003a0!" }, { id: "z2", text: String.raw`Quoi\u00a0?` }] }), 2)).toEqual(
+      new Map([
+        ["z1", "stupide !"],
+        ["z2", "Quoi ?"],
+      ]),
+    );
   });
 
   it("met la typographie française : espace insécable, points de suspension", () => {
