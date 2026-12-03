@@ -47,6 +47,7 @@ const MODULE_PAGES: Record<string, Record<string, PageLoader>> = {
     "": () => import("@/modules/scan-studio/pages/library"),
     folder: () => import("@/modules/scan-studio/pages/folder"),
     chapter: () => import("@/modules/scan-studio/pages/chapter"),
+    read: () => import("@/modules/scan-studio/pages/reader"),
     edit: () => import("@/modules/scan-studio/pages/editor"),
     engines: () => import("@/modules/scan-studio/pages/engines"),
     sources: () => import("@/modules/scan-studio/pages/sources"),

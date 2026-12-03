@@ -11,7 +11,7 @@ function zone(kind: ScanRegion["kind"], source: string, translation = ""): ScanR
 
 describe("avancement compté en zones", () => {
   it("compte les zones à traduire, hors onomatopées, décor et zones vides", () => {
-    const regions = [zone("speech", "Hello", "Salut"), zone("speech", "Bye"), zone("sfx", "BOOM"), zone("background", "SHOP"), zone("speech", "  ")];
+    const regions = [zone("dialogue", "Hello", "Salut"), zone("dialogue", "Bye"), zone("sfx", "BOOM"), zone("background", "SHOP"), zone("dialogue", "  ")];
     expect(zoneProgress(regions)).toEqual({ total: 2, translated: 1 });
   });
 
@@ -25,7 +25,8 @@ describe("avancement compté en zones", () => {
     // Le cas qui a trompé : toutes les zones traduites, mais deux pages jamais analysées.
     expect(chapterTranslation({ pageCount: 53, zones: { total: 286, translated: 286 }, unanalyzed: 2 })).toEqual({
       tone: "pending",
-      text: "286 sur 286 zones traduites · 2 pages à analyser",
+      text: "286 sur 286 zones traduites",
+      note: "2 pages à analyser",
       ratio: 1,
     });
     expect(chapterTranslation({ pageCount: 53, zones: { total: 286, translated: 286 }, unanalyzed: 0 })).toMatchObject({ tone: "done", ratio: 1 });
@@ -40,7 +41,7 @@ describe("avancement compté en zones", () => {
 
   it("montre pour chaque page ses zones traduites sur ses zones à traduire", () => {
     const base = { skipped: false, status: "analyzed" as const, regionCount: 12 };
-    expect(pageTranslation({ ...base, zones: { total: 12, translated: 9 } })).toMatchObject({ tone: "pending", text: "9 sur 12 zones traduites" });
+    expect(pageTranslation({ ...base, zones: { total: 12, translated: 9 } })).toMatchObject({ tone: "pending", text: "9 sur 12 zones traduites", short: "9/12 zones" });
     expect(pageTranslation({ ...base, zones: { total: 12, translated: 12 } })).toMatchObject({ tone: "done" });
     expect(pageTranslation({ ...base, zones: { total: 1, translated: 1 } })).toMatchObject({ text: "1 sur 1 zone traduite" });
     expect(pageTranslation({ ...base, regionCount: 0, status: "imported", zones: { total: 0, translated: 0 } })).toMatchObject({ tone: "pending", text: "À analyser" });

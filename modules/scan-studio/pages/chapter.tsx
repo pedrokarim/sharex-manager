@@ -1078,7 +1078,7 @@ function PageTile({ page, index, total, sorting, job, jobKind, onOpen, onMove, o
                   {jobLabel(job, jobKind)}
                 </p>
               ) : (
-                <TranslationText state={pageTranslation(page)} />
+                <TranslationText state={pageTranslation(page)} compact />
               )}
             </div>
             <ObjectMenuButton

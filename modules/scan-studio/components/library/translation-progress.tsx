@@ -17,21 +17,30 @@ const BAR: Record<TranslationTone, string> = {
   idle: "",
 };
 
-/** « 9 sur 12 zones traduites », dans la couleur de son état. */
-export function TranslationText({ state, className }: { state: TranslationState; className?: string }) {
+/**
+ * « 9 sur 12 zones traduites », dans la couleur de son état, sur une ligne.
+ * `compact` : la forme courte (« 9/12 zones »), pour une vignette ; le texte entier reste en infobulle.
+ */
+export function TranslationText({ state, compact, className }: { state: TranslationState; compact?: boolean; className?: string }) {
+  const full = state.note ? `${state.text} · ${state.note}` : state.text;
   return (
-    <p className={cn("truncate text-xs font-medium tabular-nums", TEXT[state.tone], className)} title={state.text}>
-      {state.text}
+    <p className={cn("truncate text-xs font-medium tabular-nums", TEXT[state.tone], className)} title={full}>
+      {compact && state.short ? state.short : full}
     </p>
   );
 }
 
-/** La barre des zones traduites, et son texte dessous. */
+/** La barre des zones traduites, son texte dessous, et ce qui reste à analyser sur sa propre ligne. */
 export function TranslationProgress({ state, label }: { state: TranslationState; label: string }) {
   return (
     <>
       <Progress value={Math.round(state.ratio * 100)} aria-label={`Traduction de ${label} : ${state.text}`} className={cn("h-1.5", BAR[state.tone])} />
-      <TranslationText state={state} />
+      <TranslationText state={{ ...state, note: undefined }} />
+      {state.note && (
+        <p className={cn("-mt-1 truncate text-xs tabular-nums", TEXT[state.tone])} title={state.note}>
+          {state.note}
+        </p>
+      )}
     </>
   );
 }

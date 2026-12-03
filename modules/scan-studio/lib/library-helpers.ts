@@ -281,6 +281,10 @@ export interface TranslationState {
   tone: TranslationTone;
   /** « 9 sur 12 zones traduites ». */
   text: string;
+  /** Ce qui reste hors des zones : « 2 pages à analyser ». */
+  note?: string;
+  /** Forme courte pour une vignette : « 9/12 zones ». */
+  short?: string;
   /** Part des zones traduites, de 0 à 1. */
   ratio: number;
 }
@@ -298,15 +302,20 @@ export function chapterTranslation(chapter: Pick<ChapterSummary, "zones" | "unan
   const waiting = unanalyzed > 0 ? countLabel(unanalyzed, "page à analyser", "pages à analyser") : "";
   if (zones.total === 0) return waiting ? { tone: "pending", text: waiting, ratio: 0 } : { tone: "done", text: "Aucun texte à traduire", ratio: 1 };
   const done = zones.translated >= zones.total && unanalyzed === 0;
-  return { tone: done ? "done" : "pending", text: waiting ? `${zonesText(zones)} · ${waiting}` : zonesText(zones), ratio: zones.translated / zones.total };
+  return { tone: done ? "done" : "pending", text: zonesText(zones), ...(waiting ? { note: waiting } : {}), ratio: zones.translated / zones.total };
 }
 
 /** Avancement d'une page : ses zones traduites sur ses zones à traduire. */
 export function pageTranslation(page: Pick<PageSummary, "zones" | "skipped" | "status" | "regionCount">): TranslationState {
   if (page.skipped) return { tone: "idle", text: "Laissée telle quelle", ratio: 0 };
   if (page.status === "imported" && page.regionCount === 0) return { tone: "pending", text: "À analyser", ratio: 0 };
-  if (page.zones.total === 0) return { tone: "done", text: "Aucun texte à traduire", ratio: 1 };
-  return { tone: page.zones.translated >= page.zones.total ? "done" : "pending", text: zonesText(page.zones), ratio: page.zones.translated / page.zones.total };
+  if (page.zones.total === 0) return { tone: "done", text: "Aucun texte à traduire", short: "Sans texte", ratio: 1 };
+  return {
+    tone: page.zones.translated >= page.zones.total ? "done" : "pending",
+    text: zonesText(page.zones),
+    short: `${page.zones.translated}/${page.zones.total} ${page.zones.total < 2 ? "zone" : "zones"}`,
+    ratio: page.zones.translated / page.zones.total,
+  };
 }
 
 // ─── Réglages ────────────────────────────────────────────────────
