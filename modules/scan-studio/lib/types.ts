@@ -437,6 +437,8 @@ export interface TranslationResult {
   source: TranslationSource;
   /** Moteur qui a réellement traduit ; absent si la phrase vient du glossaire ou de la mémoire. */
   engine?: TranslationEngineId;
+  /** Nom à retenir sur la zone quand ce n'est pas un moteur de traduction (« Codex CLI »). */
+  label?: string;
 }
 
 export interface TranslationBatch {

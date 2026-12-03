@@ -24,6 +24,8 @@ import * as publicReading from "./lib/server/public";
 import * as sources from "./lib/server/sources";
 import { importUploadedChapterExport } from "./lib/server/sources/chapter-export";
 import * as translation from "./lib/server/translation";
+import * as chapterTranslation from "./lib/server/ai/chapter-translation";
+import { findJob } from "@/lib/jobs/server";
 import * as detector from "./lib/server/detector";
 import { ensureDirs } from "./lib/store";
 import { readDeeplBalance, scanStudioAiReport } from "./lib/server/ai-usage";
@@ -222,6 +224,42 @@ export async function translateTexts(
   options?: { engine?: TranslationEngineId; force?: boolean }
 ): Promise<TranslationBatch> {
   return translation.translateTexts(chapterId, items, options);
+}
+
+/**
+ * Traduit une sélection de pages d'un chapitre, sur le serveur, par l'IA
+ * connectée : la tâche continue sans l'onglet et se suit depuis n'importe
+ * quelle fenêtre. Rend la tâche, déjà lancée ou nouvelle.
+ */
+export async function startChapterTranslation(chapterId: string, pageIds: string[], options?: { retranslate?: boolean }) {
+  if (typeof chapterId !== "string" || !Array.isArray(pageIds) || pageIds.some((id) => typeof id !== "string") || pageIds.length > 2000) {
+    throw new Error("Sélection de pages invalide.");
+  }
+  return chapterTranslation.startChapterTranslation({ chapterId, pageIds, retranslate: options?.retranslate === true });
+}
+
+/**
+ * Traduit des zones d'une page ouverte dans l'atelier par l'IA connectée,
+ * avec les contrôles d'un chapitre. Rien n'est enregistré : l'atelier pose
+ * les propositions dans la page.
+ */
+export async function translateZones(chapterId: string, pageId: string, items: unknown) {
+  if (typeof chapterId !== "string" || typeof pageId !== "string") throw new Error("Page invalide.");
+  return chapterTranslation.translateZones({ chapterId, pageId, items });
+}
+
+/** Ce que la traduction d'une sélection ferait : zones, appels prévus, modèle. Rien ne part. */
+export async function planChapterTranslation(chapterId: string, pageIds: string[], options?: { retranslate?: boolean }) {
+  if (typeof chapterId !== "string" || !Array.isArray(pageIds) || pageIds.some((id) => typeof id !== "string") || pageIds.length > 2000) {
+    throw new Error("Sélection de pages invalide.");
+  }
+  return chapterTranslation.planChapterTranslation({ chapterId, pageIds, retranslate: options?.retranslate === true });
+}
+
+/** La dernière traduction de chapitre, en cours ou finie ; `null` s'il n'y en a pas. */
+export async function getChapterTranslationJob(chapterId: string) {
+  if (typeof chapterId !== "string") throw new Error("Chapitre invalide.");
+  return findJob(chapterTranslation.MODULE, chapterTranslation.TRANSLATION_KIND, chapterId);
 }
 
 /** Ce qu'un lot coûterait, sans rien envoyer. */

@@ -40,6 +40,35 @@ export interface CodexOptions {
    * consommation. Absent : AI Image Gen, « Texte ».
    */
   origin?: AiUsageOrigin;
+  /**
+   * Forme imposée à la réponse finale (JSON Schema, `--output-schema`) : Codex
+   * ne peut rendre qu'un objet conforme. Le schéma doit fermer chaque objet
+   * (`additionalProperties: false`) et lister toutes ses clés dans `required`.
+   */
+  outputSchema?: Record<string, unknown>;
+  /** Jetons mesurés à la fin du tour réussi : de quoi calibrer la taille des envois suivants. */
+  onUsage?: (usage: CodexUsage) => void;
+}
+
+/** Jetons d'un tour de `codex exec`, tels que Codex les compte. */
+export interface CodexUsage {
+  input: number;
+  /** Part de l'entrée lue dans le cache du fournisseur. */
+  cachedInput: number;
+  output: number;
+}
+
+/** Jetons détaillés d'une ligne du flux JSON, quand c'est la fin d'un tour. */
+export function codexTurnUsage(line: string): CodexUsage | null {
+  if (!line.startsWith("{") || !line.includes("turn.completed")) return null;
+  try {
+    const event = JSON.parse(line) as { type?: unknown; usage?: Record<string, unknown> };
+    if (event.type !== "turn.completed" || !event.usage) return null;
+    const usage = { input: Number(event.usage.input_tokens) || 0, cachedInput: Number(event.usage.cached_input_tokens) || 0, output: Number(event.usage.output_tokens) || 0 };
+    return usage.input + usage.output > 0 ? usage : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Jetons d'une ligne du flux JSON de `codex exec --json`, quand c'est la fin d'un tour. */
@@ -247,7 +276,12 @@ export async function askCodex(prompt: string, options: CodexOptions = {}): Prom
       const release = await acquireSlot(signal);
       let retryIn: number | undefined;
       try {
-        const answer = await runCodexOnce(binary, prompt, { ...options, images, search }, (used) => (tokens += used));
+        let turn: CodexUsage | null = null;
+        const answer = await runCodexOnce(binary, prompt, { ...options, images, search }, (used) => {
+          tokens += used.input + used.output;
+          turn = used;
+        });
+        if (turn) options.onUsage?.(turn);
         note(true);
         return answer;
       } catch (error) {
@@ -275,11 +309,13 @@ async function runCodexOnce(
   binary: string,
   prompt: string,
   options: CodexOptions & { images: string[]; search: boolean },
-  onTokens: (used: number) => void
+  onTokens: (used: CodexUsage) => void
 ): Promise<string> {
-  const { timeoutMs = 4 * 60 * 1000, signal, onLog, images, search } = options;
+  const { timeoutMs = 4 * 60 * 1000, signal, onLog, images, search, outputSchema } = options;
   const workspace = fs.mkdtempSync(path.join(os.tmpdir(), "sxm-codex-"));
   const output = path.join(workspace, "answer.txt");
+  const schemaFile = path.join(workspace, "answer-schema.json");
+  if (outputSchema) fs.writeFileSync(schemaFile, JSON.stringify(outputSchema));
   // L'assistant n'a besoin que de lire : jamais d'écriture, et pas de bac à
   // sable désactivé sauf si le serveur l'autorise (hôte sans espaces de noms).
   const sandbox = resolveSandbox(codexSettings().sandbox) === "off" ? "off" : "read-only";
@@ -295,6 +331,7 @@ async function runCodexOnce(
     workspace,
     "--output-last-message",
     output,
+    ...(outputSchema ? ["--output-schema", schemaFile] : []),
     ...(sandbox === "off" ? ["--dangerously-bypass-approvals-and-sandbox"] : ["--sandbox", sandbox]),
     // Une option par image. Le prompt part par l'entrée standard : en argument, `--image` l'avalerait.
     ...images.flatMap((image) => ["--image", image]),
@@ -326,7 +363,7 @@ async function runCodexOnce(
       const readLine = (raw: string) => {
         const line = raw.trim();
         if (!line) return;
-        const used = codexTurnTokens(line);
+        const used = codexTurnUsage(line);
         if (used !== null) onTokens(used);
         const failure = codexEventError(line);
         if (failure) eventErrors.push(failure);

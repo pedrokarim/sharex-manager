@@ -26,7 +26,7 @@ import { findModel, generateWithEngine, getCatalog } from "../../../../ai-image-
 import { EngineError } from "../../../../ai-image-gen/lib/engines/types";
 import { buildEngineConfig } from "../../../../ai-image-gen/lib/generate";
 import type { AiAction } from "../../types";
-import { AiCallError, askGoogle, askOpenAi, type AiImage, type AiModelRef, type AiPalette, type AiPaletteModel } from "./providers";
+import { AiCallError, askGoogle, askOpenAi, type AiImage, type AiModelRef, type AiPalette, type AiPaletteModel, type TextRequestOptions } from "./providers";
 
 const PALETTE_MODULE = "ai-image-gen";
 
@@ -125,18 +125,27 @@ async function metered(provider: "openai" | "google", ref: AiModelRef, feature: 
   }
 }
 
-async function askLanguageModel(ref: AiModelRef, prompt: string, image: AiImage | undefined, signal: AbortSignal, feature: string): Promise<string> {
+async function askLanguageModel(ref: AiModelRef, prompt: string, image: AiImage | undefined, signal: AbortSignal, feature: string, options: TextRequestOptions = {}): Promise<string> {
   assertInService();
+  const json = options.schema !== undefined;
   if (ref.provider === "openai") {
     const apiKey = requireKey(ref, "OpenAI");
-    return metered("openai", ref, feature, (onTokens) => askOpenAi({ apiKey, model: ref.model, prompt, image, signal, onTokens }));
+    return metered("openai", ref, feature, (onTokens) => askOpenAi({ apiKey, model: ref.model, prompt, image, signal, onTokens, onUsage: options.onUsage, json }));
   }
   if (ref.provider === "google") {
     const apiKey = requireKey(ref, "Google");
-    return metered("google", ref, feature, (onTokens) => askGoogle({ apiKey, model: ref.model, prompt, image, signal, onTokens }));
+    return metered("google", ref, feature, (onTokens) => askGoogle({ apiKey, model: ref.model, prompt, image, signal, onTokens, onUsage: options.onUsage, json }));
   }
   // Codex note lui-même son appel, jetons compris.
-  if (ref.provider === "codex" && !image) return askCodex(prompt, { signal, timeoutMs: 120_000, origin: { module: "scan-studio", feature } });
+  if (ref.provider === "codex" && !image) {
+    return askCodex(prompt, {
+      signal,
+      timeoutMs: options.timeoutMs ?? 120_000,
+      origin: { module: "scan-studio", feature },
+      ...(options.schema ? { outputSchema: options.schema } : {}),
+      ...(options.onUsage ? { onUsage: (usage) => options.onUsage?.({ input: usage.input, output: usage.output }) } : {}),
+    });
+  }
   throw new AiCallError("invalid-request", "Ce modèle ne sait pas faire cela.");
 }
 
@@ -171,7 +180,7 @@ export function createPalette(): AiPalette {
 
     readImage: (ref, prompt, image, signal) => askLanguageModel(ref, prompt, image, signal, READING_FEATURE),
 
-    completeText: (ref, prompt, signal) => askLanguageModel(ref, prompt, undefined, signal, TRANSLATION_FEATURE),
+    completeText: (ref, prompt, signal, options) => askLanguageModel(ref, prompt, undefined, signal, options?.feature ?? TRANSLATION_FEATURE, options),
 
     async editImage(ref, prompt, image, size, signal): Promise<AiImage> {
       assertInService();

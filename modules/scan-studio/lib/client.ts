@@ -8,6 +8,9 @@
  */
 
 import { uploadFile } from "@/modules/clip-studio/lib/client";
+import type { JobRecord } from "@/lib/jobs/types";
+import type { ChapterJob } from "./chapter-job-state";
+import type { ChapterTranslationPlan } from "./server/ai/chapter-translation";
 import type {
   ChapterExportReport,
   ChapterSettings,
@@ -116,6 +119,16 @@ export const api = {
     callModule<TranslationBatch>("translateTexts", chapterId, items, options),
   /** Ce qu'un lot coûterait, sans rien envoyer. */
   estimateTranslation: (chapterId: string, texts: string[]) => callModule<TranslationEstimate>("estimateTranslation", chapterId, texts),
+  /** Lance la traduction d'une sélection de pages sur le serveur, par l'IA connectée. */
+  startChapterTranslation: (chapterId: string, pageIds: string[], options?: { retranslate?: boolean }) =>
+    callModule<JobRecord<ChapterJob>>("startChapterTranslation", chapterId, pageIds, options),
+  /** Ce que la traduction ferait : zones, appels prévus, modèle. Rien ne part. */
+  planChapterTranslation: (chapterId: string, pageIds: string[], options?: { retranslate?: boolean }) =>
+    callModule<ChapterTranslationPlan>("planChapterTranslation", chapterId, pageIds, options),
+  translateZones: (chapterId: string, pageId: string, items: TranslationItem[]) =>
+    callModule<TranslationBatch & { model?: string }>("translateZones", chapterId, pageId, items),
+  /** La dernière traduction du chapitre, en cours ou finie. */
+  getChapterTranslationJob: (chapterId: string) => callModule<JobRecord<ChapterJob> | null>("getChapterTranslationJob", chapterId),
   /** État des moteurs : configuration, consommation, mise à l'écart. */
   getEngines: () => callModule<EngineCatalogue>("getEngines"),
   /** Réservé aux administrateurs. */

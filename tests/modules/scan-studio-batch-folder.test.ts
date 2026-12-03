@@ -11,7 +11,8 @@ import {
   type BatchProgress,
 } from "@/modules/scan-studio/lib/folder-batch";
 import { MAX_ITEMS, MAX_TOTAL_LENGTH } from "@/modules/scan-studio/lib/server/translation";
-import { translateChapter, type TranslateDeps } from "@/modules/scan-studio/lib/translate-pages";
+import { createJob, type ChapterJob } from "@/modules/scan-studio/lib/chapter-job-state";
+import type { JobRecord } from "@/lib/jobs/types";
 import { DEFAULT_CHAPTER_SETTINGS, DEFAULT_MASK, type ChapterView, type PageView, type ScanRegion, type TranslationBatch } from "@/modules/scan-studio/lib/types";
 
 function region(id: string, clean: string, status: ScanRegion["translation"]["status"] = "todo"): ScanRegion {
@@ -180,126 +181,107 @@ describe("lot sur un dossier : file", () => {
 });
 
 describe("lot sur un dossier : traduction", () => {
-  /** Le vrai `translateChapter`, branché sur un faux serveur qui compte ses appels. */
-  function translation(chapters: FakeChapter[], respond: (call: number, texts: string[]) => TranslationBatch | Error) {
+  /**
+   * Un faux serveur de tâches : chaque chapitre lancé devient une tâche qui
+   * avance d'une étape par lecture, puis finit comme `ending` le dit.
+   */
+  function translation(chapters: FakeChapter[], ending: (chapterId: string) => { state: JobRecord["state"]; failure?: string } = () => ({ state: "done" })) {
     const books = library(chapters);
-    let call = 0;
-    const deps: TranslateDeps = {
-      getPage: books.getPage,
-      translateTexts: async (chapterId, items) => {
-        books.calls.translate.push({ chapterId, texts: items.map((item) => item.text) });
-        const response = respond(call++, items.map((item) => item.text));
-        if (response instanceof Error) throw response;
-        return { ...response, results: response.results.length > 0 ? response.results : [] };
-      },
-      savePage: async (pageId) => {
-        books.calls.saved.push(pageId);
-        return { revision: 1, updatedAt: 0 };
-      },
-    };
+    const started: { chapterId: string; pageIds: string[] }[] = [];
+    const stopped: string[] = [];
+    const jobs = new Map<string, JobRecord<ChapterJob>>();
+    const reads = new Map<string, number>();
     const runner = translateRunner({
       getChapter: books.getChapter,
-      translateChapter: (pageIds, options) => translateChapter(pageIds, { ...options, deps }),
+      startTranslation: async (chapterId, pageIds) => {
+        started.push({ chapterId, pageIds });
+        const job: JobRecord<ChapterJob> = {
+          id: `job-${chapterId}`,
+          module: "scan-studio",
+          kind: "chapter-translation",
+          title: chapterId,
+          state: "running",
+          startedAt: 0,
+          updatedAt: 0,
+          progress: { done: 0, total: 2, label: "Lot 1 sur 2" },
+          data: createJob(chapterId, "translate", pageIds),
+        };
+        jobs.set(chapterId, job);
+        return job;
+      },
+      getTranslation: async (chapterId) => {
+        const job = jobs.get(chapterId)!;
+        const count = (reads.get(chapterId) ?? 0) + 1;
+        reads.set(chapterId, count);
+        if (count < 2 && !job.stopping) return { ...job, progress: { done: 1, total: 2, label: "Lot 2 sur 2" } };
+        const end = job.stopping ? { state: "cancelled" as const } : ending(chapterId);
+        const pages = Object.fromEntries(job.data!.order.map((id) => [id, { state: end.state === "done" ? ("done" as const) : ("queued" as const) }]));
+        const finished = { ...job, state: end.state, data: { ...job.data!, running: false, pages, ...(end.failure ? { failure: end.failure } : {}) } };
+        jobs.set(chapterId, finished);
+        return finished;
+      },
+      stopTranslation: async (jobId) => {
+        stopped.push(jobId);
+        for (const job of jobs.values()) if (job.id === jobId) job.stopping = true;
+      },
+      wait: async () => undefined,
     });
-    return { books, runner };
+    return { books, runner, started, stopped };
   }
 
-  const answer = (texts: string[], pageId: string): TranslationBatch => ({
-    results: texts.map((text, rank) => ({ id: `${pageId}-r${rank}`, text: `fr:${text}`, source: "engine", engine: "deepl" })),
-    failed: [],
-    sentCharacters: texts.join("").length,
-  });
-
-  it("envoie une seule requête par page, jamais plus, et saute les pages laissées telles quelles", async () => {
-    const chapters: FakeChapter[] = [
+  it("suit la tâche du serveur de chaque chapitre jusqu'à sa fin, sans les pages laissées telles quelles", async () => {
+    const { runner, started } = translation([
       { id: "a", pages: [["Hello", "World"], null, ["Again"]] },
       { id: "b", pages: [["Third"], []] },
-    ];
-    const pageIds = ["a-p1", "a-p3", "b-p1"];
-    const { books, runner } = translation(chapters, (call, texts) => answer(texts, pageIds[call]));
+    ]);
     const result = await runBatch(chaptersOf(["a", "b"]), runner);
 
-    // Trois pages ont du texte : trois requêtes, une par page, dans l'ordre de lecture.
-    expect(books.calls.translate).toEqual([
-      { chapterId: "a", texts: ["Hello", "World"] },
-      { chapterId: "a", texts: ["Again"] },
-      { chapterId: "b", texts: ["Third"] },
+    expect(started).toEqual([
+      { chapterId: "a", pageIds: ["a-p1", "a-p3"] },
+      { chapterId: "b", pageIds: ["b-p1", "b-p2"] },
     ]);
-    expect(books.calls.saved).toEqual(pageIds);
     expect(result.stopped).toBeUndefined();
     expect(result.chapters.map((chapter) => [chapter.state, chapter.detail])).toEqual([
-      ["done", "2 pages traduites, 3 zones"],
-      ["done", "1 page traduite, 1 zone"],
+      ["done", "2 pages traduites"],
+      ["done", "2 pages traduites"],
     ]);
   });
 
-  it("s'arrête au lieu d'insister quand plus aucun moteur ne répond", async () => {
-    const chapters: FakeChapter[] = [
-      { id: "a", pages: [["Un"], ["Deux"], ["Trois"]] },
-      { id: "b", pages: [["Quatre"]] },
-      { id: "c", pages: [["Cinq"]] },
-    ];
-    const { books, runner } = translation(chapters, (call, texts) =>
-      call === 0
-        ? answer(texts, "a-p1")
-        : { results: [], failed: texts.map((_, rank) => ({ id: `a-p2-r${rank}`, error: "Aucun moteur disponible : plafond atteint." })), sentCharacters: 0 }
+  it("s'arrête au lieu d'insister quand l'IA connectée ne répond plus", async () => {
+    const { runner, started } = translation(
+      [
+        { id: "a", pages: [["Un"]] },
+        { id: "b", pages: [["Deux"]] },
+        { id: "c", pages: [["Trois"]] },
+      ],
+      () => ({ state: "failed", failure: "Codex CLI : quota atteint." }),
     );
     const result = await runBatch(chaptersOf(["a", "b", "c"]), runner);
-
-    // La page 1 est traduite, la page 2 échoue : ni la page 3, ni les chapitres suivants ne partent.
-    expect(books.calls.translate).toHaveLength(2);
-    expect(books.calls.getChapter).toEqual(["a"]);
-    expect(result).toMatchObject({ stopped: "halted", stopReason: "Aucun moteur disponible : plafond atteint.", remaining: ["b", "c"] });
-    expect(result.chapters).toHaveLength(1);
-    expect(result.chapters[0]).toMatchObject({ state: "error", halt: "Aucun moteur disponible : plafond atteint." });
-    expect(books.calls.saved).toEqual(["a-p1"]);
-  });
-
-  it("s'arrête aussi quand l'appel au routeur lui-même échoue", async () => {
-    const { books, runner } = translation(
-      [
-        { id: "a", pages: [["Un"], ["Deux"]] },
-        { id: "b", pages: [["Trois"]] },
-      ],
-      () => new Error("Routeur injoignable.")
-    );
-    const result = await runBatch(chaptersOf(["a", "b"]), runner);
-    expect(books.calls.translate).toHaveLength(1);
-    expect(result).toMatchObject({ stopped: "halted", stopReason: "Routeur injoignable.", remaining: ["b"] });
+    expect(started.map((entry) => entry.chapterId)).toEqual(["a"]);
+    expect(result).toMatchObject({ stopped: "halted", stopReason: "Codex CLI : quota atteint.", remaining: ["b", "c"] });
   });
 
   it("ne traduit pas un chapitre dont le niveau l'interdit, et le dit", async () => {
-    const { books, runner } = translation(
-      [
-        { id: "manual", maxLevel: 1, pages: [["Un"]] },
-        { id: "empty", pages: [null, []] },
-        { id: "open", pages: [["Deux"]] },
-      ],
-      (_, texts) => answer(texts, "open-p1")
-    );
+    const { runner, started } = translation([
+      { id: "manual", maxLevel: 1, pages: [["Un"]] },
+      { id: "empty", pages: [null] },
+      { id: "open", pages: [["Deux"]] },
+    ]);
     const result = await runBatch(chaptersOf(["manual", "empty", "open"]), runner);
-    expect(books.calls.translate).toEqual([{ chapterId: "open", texts: ["Deux"] }]);
+    expect(started.map((entry) => entry.chapterId)).toEqual(["open"]);
     expect(result.chapters.map((chapter) => chapter.state)).toEqual(["skipped", "skipped", "done"]);
     expect(result.chapters[0].detail).toMatch(/niveau/);
   });
 
-  it("respecte l'arrêt demandé entre deux pages d'un chapitre", async () => {
-    const controller = new AbortController();
-    const { books, runner } = translation(
-      [
-        { id: "a", pages: [["Un"], ["Deux"], ["Trois"]] },
-        { id: "b", pages: [["Quatre"]] },
-      ],
-      (call, texts) => {
-        controller.abort();
-        return answer(texts, `a-p${call + 1}`);
-      }
-    );
-    const result = await runBatch(chaptersOf(["a", "b"]), runner, { signal: controller.signal });
-    // La réponse payée est enregistrée, rien d'autre ne part.
-    expect(books.calls.translate).toHaveLength(1);
-    expect(books.calls.saved).toEqual(["a-p1"]);
-    expect(result).toMatchObject({ stopped: "aborted", remaining: ["b"] });
+  it("transmet l'arrêt demandé à la tâche du serveur", async () => {
+    const late = new AbortController();
+    const { runner, stopped } = translation([{ id: "c", pages: [["Trois"]] }]);
+    const result = await runBatch(chaptersOf(["c"]), (chapter, context) => {
+      late.abort();
+      return runner(chapter, { ...context, signal: late.signal });
+    });
+    expect(stopped).toEqual(["job-c"]);
+    expect(result.chapters).toHaveLength(1);
   });
 });
 

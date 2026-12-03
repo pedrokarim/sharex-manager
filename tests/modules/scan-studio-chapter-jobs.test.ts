@@ -22,7 +22,6 @@ import {
   stopChapterJob,
   subscribeChapterJobs,
   type AnalysisRunner,
-  type TranslationRunner,
 } from "@/modules/scan-studio/lib/chapter-jobs";
 import type { ChapterTranslationResult, PageTranslationOutcome } from "@/modules/scan-studio/lib/translate-pages";
 
@@ -125,10 +124,8 @@ describe("traitement d'un chapitre : en arrière-plan", () => {
 
     // Un traitement tourne : ni une autre analyse ni une traduction ne partent sur ce chapitre.
     expect(startAnalysisJob(chapter, ["a"], {}, runner)).toBe(false);
-    const never: TranslationRunner = async () => {
-      throw new Error("ne doit pas être appelé");
-    };
-    expect(startTranslationJob(chapter, ["a"], {}, never)).toBe(false);
+    // La traduction tourne sur le serveur : elle est refusée avant tout appel.
+    await expect(startTranslationJob(chapter, ["a"], {})).rejects.toThrow(/analyse tourne déjà/);
     // Pendant qu'il tourne, on ne peut pas le retirer de l'écran.
     dismissChapterJob(chapter);
     expect(getChapterJob(chapter)).not.toBeNull();
@@ -160,10 +157,10 @@ describe("traitement d'un chapitre : en arrière-plan", () => {
 
   it("une erreur du travail finit le traitement avec sa raison", async () => {
     const chapter = "chapter0000c";
-    const failing: TranslationRunner = async () => {
+    const failing: AnalysisRunner = async () => {
       throw new Error("Serveur injoignable");
     };
-    expect(startTranslationJob(chapter, ["a"], { retranslate: true }, failing)).toBe(true);
+    expect(startAnalysisJob(chapter, ["a"], { replace: true }, failing)).toBe(true);
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(getChapterJob(chapter)).toMatchObject({ running: false, failure: "Serveur injoignable" });
     dismissChapterJob(chapter);

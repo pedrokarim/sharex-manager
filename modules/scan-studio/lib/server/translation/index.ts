@@ -77,7 +77,7 @@ function assertTotal(texts: string[]) {
   if (total > MAX_TOTAL_LENGTH) throw new Error(`Trop de texte d'un coup (${MAX_TOTAL_LENGTH} caractères au plus) : traduisez page par page.`);
 }
 
-function cleanItems(value: unknown): TranslationItem[] {
+export function cleanItems(value: unknown): TranslationItem[] {
   if (!Array.isArray(value)) throw new Error("Liste de textes à traduire invalide.");
   if (value.length > MAX_ITEMS) throw new Error(`Trop de textes d'un coup (${MAX_ITEMS} au plus) : traduisez page par page.`);
   const items = value.map((entry, index) => {
@@ -124,6 +124,17 @@ export async function translateTexts(chapterId: unknown, items: unknown, options
   const context = contextOf(chapterId);
   if (cleanedItems.length === 0) return { results: [], failed: [], sentCharacters: 0 };
   return router().translate({ ...context, ...cleanedOptions, items: cleanedItems });
+}
+
+/**
+ * Ce que le dossier sait déjà traduire, sans rien envoyer : termes imposés du
+ * glossaire et phrases validées de la mémoire. Le cache des moteurs n'est pas
+ * repris : la traduction d'un chapitre passe par l'IA connectée.
+ */
+export async function translateLocally(chapterId: string, items: { id: string; text: string }[]): Promise<TranslationBatch["results"]> {
+  if (items.length === 0) return [];
+  const batch = await router().translate({ ...contextOf(chapterId), items, allowEngines: false });
+  return batch.results.filter((result) => result.source === "glossary" || result.source === "memory");
 }
 
 export async function estimateTranslation(chapterId: unknown, texts: unknown): Promise<TranslationEstimate> {

@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import Link from "next/link";
 import { ShieldCheck, TriangleAlert } from "lucide-react";
 import { FormStatus } from "@/components/feedback";
 import { Button } from "@/components/ui/button";
@@ -14,22 +13,21 @@ import type { AnalyzePages } from "../../lib/analysis/contract";
 import { api, uploadImage } from "../../lib/client";
 import {
   analyzeRunner,
-  estimateFolderTranslation,
+  planFolderTranslation,
   renderRunner,
   runBatch,
   translateRunner,
   type BatchProgress,
   type BatchResult,
   type BatchRunner,
-  type FolderEstimate,
+  type FolderTranslationPlan,
 } from "../../lib/folder-batch";
 import { planChapterArchive } from "../../lib/library-archive";
 import { describeChapterExport, exportChapterPages, renderPageExport } from "../../lib/page-export";
-import { ENGINES_PATH, chapterLabel, charactersLabel, countLabel, errorMessage, formatNumber } from "../../lib/library-helpers";
-import { translateChapter } from "../../lib/translate-pages";
+import { chapterLabel, countLabel, errorMessage, formatNumber } from "../../lib/library-helpers";
+import { stopJobRequest } from "@/lib/jobs/client";
 import type { ChapterSettings, ChapterSummary } from "../../lib/types";
 import { buildChapterArchive, saveBlob } from "./archive-export";
-import { EngineName } from "./engine-logo";
 import { PageTaskList, type PageTask } from "./page-task-list";
 
 export type FolderBatchAction = "analyze" | "translate" | "render" | "archive";
@@ -81,7 +79,7 @@ export function FolderBatchDialog({ action, onClose, chapters, analyze, analysis
   const [shown, setShown] = useState<FolderBatchAction>("analyze");
   const [phase, setPhase] = useState<Phase>("confirm");
   const [option, setOption] = useState(false);
-  const [estimate, setEstimate] = useState<FolderEstimate | null>(null);
+  const [estimate, setEstimate] = useState<FolderTranslationPlan | null>(null);
   const [estimating, setEstimating] = useState(false);
   const [tasks, setTasks] = useState<PageTask[]>([]);
   const [result, setResult] = useState<BatchResult | null>(null);
@@ -112,8 +110,8 @@ export function FolderBatchDialog({ action, onClose, chapters, analyze, analysis
     setRunError(null);
   }, [action]);
 
-  // Estimation d'une traduction : les pages sont lues sur ce serveur, qui dit
-  // ce que le dossier entier coûterait. Aucun moteur n'est appelé ici.
+  // Aperçu d’une traduction : le serveur lit les pages et dit combien d’appels
+  // à l’IA il prévoit pour tout le dossier. Rien ne part ici.
   useEffect(() => {
     if (action !== "translate" || phase !== "confirm") return;
     const abort = new AbortController();
@@ -121,9 +119,9 @@ export function FolderBatchDialog({ action, onClose, chapters, analyze, analysis
     setEstimateError(null);
     void (async () => {
       try {
-        const next = await estimateFolderTranslation(
+        const next = await planFolderTranslation(
           queueRef.current.map((chapter) => chapter.id),
-          { getChapter: api.getChapter, getPage: api.getPage, estimateTranslation: api.estimateTranslation },
+          { getChapter: api.getChapter, planChapterTranslation: api.planChapterTranslation },
           { retranslate: option, signal: abort.signal }
         );
         if (!abort.signal.aborted) setEstimate(next);
@@ -155,7 +153,15 @@ export function FolderBatchDialog({ action, onClose, chapters, analyze, analysis
       action === "analyze"
         ? analyzeRunner({ getChapter: api.getChapter, analyze, blocker: analysisBlocker }, { replace: option })
         : action === "translate"
-          ? translateRunner({ getChapter: api.getChapter, translateChapter }, { retranslate: option })
+          ? translateRunner(
+              {
+                getChapter: api.getChapter,
+                startTranslation: api.startChapterTranslation,
+                getTranslation: api.getChapterTranslationJob,
+                stopTranslation: stopJobRequest,
+              },
+              { retranslate: option }
+            )
           : action === "render"
             ? renderRunner({
                 getChapter: api.getChapter,
@@ -189,7 +195,8 @@ export function FolderBatchDialog({ action, onClose, chapters, analyze, analysis
 
   const settled = tasks.filter((task) => task.state === "done" || task.state === "skipped" || task.state === "error").length;
   const nothingToTranslate = estimate !== null && estimate.regions === 0;
-  const noEngine = estimate !== null && estimate.toSend > 0 && !estimate.engine;
+  const toAi = estimate ? estimate.regions - estimate.fromFolder : 0;
+  const noEngine = estimate !== null && toAi > 0 && !estimate.model;
   const blocked = queue.length === 0 || (shown === "translate" && (estimating || estimate === null || nothingToTranslate || noEngine));
   const exportable = queue.filter((chapter) => chapter.progress.exported > 0).length;
 
@@ -262,36 +269,27 @@ export function FolderBatchDialog({ action, onClose, chapters, analyze, analysis
                   {countLabel(estimate.chapters, "chapitre", "chapitres")}
                 </p>
                 <p className="text-sm leading-6 tabular-nums">
-                  <span className="font-medium">{charactersLabel(estimate.characters)}</span>, dont {formatNumber(estimate.known)} déjà connus (glossaire,
-                  mémoire, cache) ;{" "}
-                  {estimate.toSend === 0 ? (
-                    "rien à envoyer à un moteur."
-                  ) : estimate.engine ? (
+                  {toAi === 0 ? (
+                    "Le glossaire et la mémoire du dossier suffisent : aucun appel à l’IA."
+                  ) : estimate.model ? (
                     <>
-                      <span className="font-medium">{formatNumber(estimate.toSend)}</span> à envoyer à <EngineName engine={estimate.engine} />.
+                      <span className="font-medium">{formatNumber(toAi)}</span> {toAi < 2 ? "zone part" : "zones partent"} chez{" "}
+                      <span className="font-medium">{estimate.model}</span>, regroupées en {countLabel(estimate.batches, "appel", "appels")}
+                      {estimate.fromFolder > 0 ? `, ${formatNumber(estimate.fromFolder)} déjà connues du glossaire ou de la mémoire` : ""}.
                     </>
-                  ) : (
-                    <>
-                      <span className="font-medium">{formatNumber(estimate.toSend)}</span> à envoyer.
-                    </>
-                  )}
+                  ) : null}
                 </p>
                 {noEngine ? (
                   <p className="flex items-start gap-2 text-sm text-destructive">
                     <TriangleAlert aria-hidden className="mt-0.5 h-4 w-4 shrink-0" />
-                    <span>
-                      Aucun moteur de traduction n’est disponible pour l’instant.{" "}
-                      <Link href={ENGINES_PATH} className="font-medium underline underline-offset-2">
-                        Voir l’état des moteurs
-                      </Link>
-                    </span>
+                    <span className="min-w-0 break-words">L’IA connectée n’est pas disponible : {estimate.reason}</span>
                   </p>
                 ) : (
                   <p className="flex items-start gap-2 text-sm text-muted-foreground">
                     <ShieldCheck aria-hidden className="mt-0.5 h-4 w-4 shrink-0" />
                     <span>
-                      Les pages partent une à une, une requête par page, avec les mêmes écarts et le même plafond que pour un chapitre. Si plus aucun
-                      moteur ne répond, le lot s’arrête au lieu d’insister.
+                      Chaque chapitre est traduit sur le serveur, comme avec son bouton « Traduire » : réponses vérifiées zone par zone, zones refusées
+                      redemandées. Si l’IA ne répond plus, le lot s’arrête au lieu d’insister.
                     </span>
                   </p>
                 )}

@@ -48,9 +48,8 @@ import { minReadableSize, type Measure, type TextLayout } from "../../lib/text-l
 import { boundsOf, resolveStyle, type CustomFont, type PageView, type Point, type ScanRegion, type TextStyle } from "../../lib/types";
 // Analyse automatique de la page (niveau 1) : tout est dans `analyze-action.tsx`.
 import { AnalysisIndicator, AnalyzeButton, usePageAnalysis } from "./analyze-action";
-import { ENGINE_NAMES } from "../library/engine-logo";
 import { readZoneOnSurface } from "../../lib/analysis";
-import { applyTranslations, collectTexts, enginesUnavailable, isLocked, statusAfterTranslation } from "../../lib/translate-pages";
+import { applyTranslations, collectTexts, isLocked, statusAfterTranslation } from "../../lib/translate-pages";
 import { WORKSPACE_CLASS } from "./editor-skeleton";
 import { Inspector, TRANSLATION_FIELD, type InspectorAi } from "./inspector";
 import { RegionMenuItems, type RegionActions } from "./region-menu";
@@ -648,7 +647,8 @@ export function Workshop({ view: pageView, onReload }: WorkshopProps) {
 
   /**
    * Traduit les zones de la page qui ont un texte d'origine et pas encore de
-   * traduction, par les moteurs réglés dans « Moteurs ». Un clic, une demande :
+   * traduction, par l’IA connectée (mêmes lots et mêmes contrôles qu’un
+   * chapitre). Un clic, une demande :
    * rien n'est relancé tout seul. Les propositions se posent dans les zones et
    * la vue passe sur « Traduit ».
    */
@@ -683,7 +683,7 @@ export function Workshop({ view: pageView, onReload }: WorkshopProps) {
     if (onlyRegionId) zoneFeedback.clear();
     else pageFeedback.clear();
     try {
-      const batch = await api.translateTexts(chapter.id, items);
+      const batch = await api.translateZones(chapter.id, page.id, items);
       let applied = 0;
       if (batch.results.length > 0) {
         commit((current) => {
@@ -694,21 +694,18 @@ export function Workshop({ view: pageView, onReload }: WorkshopProps) {
         });
         setViewMode("translated");
       }
-      const engine = batch.results.find((result) => result.engine)?.engine;
       const translated = `${batch.results.length} ${batch.results.length < 2 ? "zone traduite" : "zones traduites"}`;
+      const byAi = batch.model && batch.results.some((result) => result.label === batch.model);
       if (batch.failed.length === 0) {
         report(
           "success",
-          engine ? `${translated} par ${ENGINE_NAMES[engine]}. Relisez les propositions : Ctrl+Z annule.` : `${translated} depuis le glossaire, la mémoire ou le cache.`,
+          byAi ? `${translated} par ${batch.model}. Relisez les propositions : Ctrl+Z annule.` : `${translated} depuis le glossaire ou la mémoire.`,
         );
       } else if (batch.results.length > 0) {
-        report("error", `${translated}, ${batch.failed.length} sans réponse : ${batch.failed[0].error}`);
+        report("error", `${translated}, ${batch.failed.length} sans traduction utilisable : ${batch.failed[0].error}`);
       } else {
         const reason = batch.failed[0]?.error;
-        const title = enginesUnavailable(batch)
-          ? "Aucun moteur de traduction ne répond. Vérifiez leurs réglages dans « Moteurs »"
-          : "La traduction n’a rien rendu";
-        report("error", reason ? `${title} : ${reason}` : `${title}.`);
+        report("error", reason ? `La traduction n’a rien rendu : ${reason}` : "La traduction n’a rien rendu.");
       }
       void applied;
     } catch (error) {
@@ -717,7 +714,7 @@ export function Workshop({ view: pageView, onReload }: WorkshopProps) {
       translatingRef.current = false;
       setTranslating(false);
     }
-  }, [translateBlocker, chapter.id, commit, tellZone, pageFeedback, zoneFeedback]);
+  }, [translateBlocker, chapter.id, page.id, commit, tellZone, pageFeedback, zoneFeedback]);
 
   // Le retour d'un bouton de la zone ne survit pas au changement de sélection.
   const clearZoneFeedback = zoneFeedback.clear;
@@ -853,7 +850,7 @@ export function Workshop({ view: pageView, onReload }: WorkshopProps) {
               </span>
             </TooltipTrigger>
             <TooltipContent className="max-w-64">
-              {translateBlocker ?? "Traduit les zones qui n’ont pas encore de traduction, par les moteurs de la page « Moteurs ». Le texte des bulles part chez le moteur utilisé."}
+              {translateBlocker ?? "Traduit les zones qui n’ont pas encore de traduction, par l’IA connectée. Seul le texte des bulles part, les réponses sont vérifiées zone par zone."}
             </TooltipContent>
           </Tooltip>
           <Button size="sm" className="ml-2 h-8 gap-2" loading={exporting} disabled={!image} onClick={() => void exportPage()}>

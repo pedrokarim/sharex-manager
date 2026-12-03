@@ -393,13 +393,14 @@ function ChapterBoard({ chapterId }: { chapterId: string }) {
     if (job) void refresh();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- à chaque page réglée, et à la fin
   }, [settledPages, jobRunning]);
-  // Le traitement vit dans cet onglet : le fermer l'arrêterait.
+  // Une analyse vit dans cet onglet : le fermer l'arrêterait. Une traduction tourne sur le serveur.
+  const jobInTab = jobRunning && !job?.jobId;
   useEffect(() => {
-    if (!jobRunning) return;
+    if (!jobInTab) return;
     const warn = (event: BeforeUnloadEvent) => event.preventDefault();
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
-  }, [jobRunning]);
+  }, [jobInTab]);
 
   /** Écarte les pages que l'analyse dit sans texte à traduire (couvertures, bannières). */
   const skipUntranslatable = async (ids: string[]) => {
@@ -407,7 +408,7 @@ function ChapterBoard({ chapterId }: { chapterId: string }) {
     try {
       for (const id of ids) await api.setPageSkipped(id, true);
       // Les vignettes passent à « Laissée telle quelle » et la barre se referme : c'est le retour.
-      dismissChapterJob(chapterId);
+      dismissChapterJob(chapterId, job);
       await refresh();
     } catch (error) {
       skipFeedback.error(errorMessage(error, "Les pages n’ont pas pu être réglées. Réessayez."));
@@ -706,8 +707,8 @@ function ChapterBoard({ chapterId }: { chapterId: string }) {
                   <ChapterJobBar
                     job={job}
                     pageNumbers={new Map(pages.map((page, index) => [page.id, index + 1]))}
-                    onStop={() => stopChapterJob(chapterId)}
-                    onDismiss={() => dismissChapterJob(chapterId)}
+                    onStop={() => stopChapterJob(chapterId, job)}
+                    onDismiss={() => dismissChapterJob(chapterId, job)}
                     onSkip={(ids) => void skipUntranslatable(ids)}
                     skipStatus={skipFeedback.state}
                   />
@@ -920,7 +921,7 @@ function ChapterJobBar({ job, pageNumbers, onStop, onDismiss, onSkip, skipStatus
           <p className="min-w-0 flex-1 text-sm">
             {job.running ? (
               <>
-                <span className="font-medium shimmer">{job.stopping ? `${name} : arrêt après la page en cours…` : `${name} en cours, en arrière-plan`}</span>
+                <span className="font-medium shimmer">{job.stopping ? `${name} : arrêt après ${job.jobId ? "les appels en cours" : "la page en cours"}…` : `${name} en cours${job.jobId ? " sur le serveur" : ", en arrière-plan"}`}</span>
                 <span className="tabular-nums text-muted-foreground">
                   {" "}
                   · {settled} sur {total}

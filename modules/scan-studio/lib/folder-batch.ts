@@ -17,7 +17,8 @@
  * actions passent par `deps`, remplaçable dans les tests.
  */
 
-import type { ChapterTranslationResult, TranslateChapterOptions } from "./translate-pages";
+import type { JobRecord } from "@/lib/jobs/types";
+import type { ChapterJob } from "./chapter-job-state";
 import type { AnalyzePages, AnalyzePagesResult } from "./analysis/contract";
 import type { ChapterExportResult } from "./page-export";
 import type { ChapterView, PageView, TranslationEngineId, TranslationEstimate } from "./types";
@@ -160,16 +161,26 @@ export function analyzeRunner(deps: AnalyzeBatchDeps, options: { replace?: boole
 
 export interface TranslateBatchDeps {
   getChapter: (chapterId: string) => Promise<ChapterView>;
-  /** La traduction d'un chapitre, telle quelle : une requête par page vers le routeur. */
-  translateChapter: (pageIds: string[], options?: TranslateChapterOptions) => Promise<ChapterTranslationResult>;
+  /** Lance la traduction du chapitre sur le serveur (`startChapterTranslation`). */
+  startTranslation: (chapterId: string, pageIds: string[], options: { retranslate?: boolean }) => Promise<JobRecord<ChapterJob>>;
+  /** Relit la tâche du chapitre. */
+  getTranslation: (chapterId: string) => Promise<JobRecord<ChapterJob> | null>;
+  /** Demande l'arrêt de la tâche. */
+  stopTranslation: (jobId: string) => Promise<void>;
+  /** Attente entre deux lectures ; remplaçable dans les tests. */
+  wait?: (milliseconds: number) => Promise<void>;
 }
 
+const POLL_MS = 1500;
+const defaultWait = (milliseconds: number) => new Promise<void>((resolve) => setTimeout(resolve, milliseconds));
+
 /**
- * Traduction d'un chapitre du lot : exactement celle du bouton « Traduire »
- * d'un chapitre. Si `translateChapter` s'arrête parce qu'aucun moteur ne
- * répond, le lot s'arrête avec lui (`halt`).
+ * Traduction d'un chapitre du lot : exactement celle du bouton « Traduire »
+ * d'un chapitre, une tâche du serveur suivie jusqu'à sa fin. Si l'IA connectée
+ * ne répond pas, le lot s'arrête avec elle (`halt`).
  */
 export function translateRunner(deps: TranslateBatchDeps, options: { retranslate?: boolean } = {}): BatchRunner {
+  const wait = deps.wait ?? defaultWait;
   return async (chapter, { signal, report }) => {
     const view = await deps.getChapter(chapter.id);
     // Le niveau maximal du chapitre borne ce qui peut partir (§ 3 du dossier).
@@ -179,24 +190,30 @@ export function translateRunner(deps: TranslateBatchDeps, options: { retranslate
     const pageIds = workPageIds(view);
     if (pageIds.length === 0) return { state: "skipped", detail: "Aucune page à traduire" };
 
-    const result = await deps.translateChapter(pageIds, {
-      retranslate: options.retranslate,
-      signal,
-      onProgress: (progress) => report(`Page ${progress.index + 1} sur ${progress.total}`, progress.index / progress.total),
-    });
+    let job = await deps.startTranslation(chapter.id, pageIds, { retranslate: options.retranslate });
+    let stopAsked = false;
+    while (job.state === "running") {
+      if (signal?.aborted && !stopAsked) {
+        stopAsked = true;
+        await deps.stopTranslation(job.id).catch(() => undefined);
+      }
+      const progress = job.progress;
+      if (progress && progress.total > 0) report(progress.label ?? `Lot ${progress.done} sur ${progress.total}`, progress.done / progress.total);
+      await wait(POLL_MS);
+      job = (await deps.getTranslation(chapter.id)) ?? { ...job, state: "failed", error: "La tâche de traduction a disparu du serveur." };
+    }
 
-    const summary =
-      result.translatedPages === 0
-        ? "Rien à traduire"
-        : `${plural(result.translatedPages, "page traduite", "pages traduites")}, ${plural(result.translatedRegions, "zone", "zones")}`;
-    if (result.stopped === "engines") {
-      const reason = result.stopReason ?? "Aucun moteur de traduction ne répond.";
-      return { state: "error", detail: reason, halt: reason };
+    const pages = Object.values(job.data?.pages ?? {});
+    const translated = pages.filter((page) => page.state === "done").length;
+    const failed = pages.filter((page) => page.state === "error").length;
+    const reason = job.data?.failure ?? job.error;
+    if (job.state === "failed" || job.state === "interrupted") {
+      const detail = reason ?? "La traduction s’est interrompue.";
+      return { state: "error", detail, halt: detail };
     }
-    if (result.failed.length > 0) {
-      return { state: result.translatedPages > 0 ? "done" : "error", detail: `${summary}, ${plural(result.failed.length, "page en échec", "pages en échec")}` };
-    }
-    return { state: result.translatedPages === 0 ? "skipped" : "done", detail: summary };
+    const summary = translated === 0 ? "Rien à traduire" : plural(translated, "page traduite", "pages traduites");
+    if (failed > 0) return { state: translated > 0 ? "done" : "error", detail: `${summary}, ${plural(failed, "page en échec", "pages en échec")}` };
+    return { state: translated === 0 ? "skipped" : "done", detail: job.data?.summary ?? summary };
   };
 }
 
@@ -339,6 +356,64 @@ export async function estimateFolderTranslation(
       total.toSend += estimate.toSend;
       total.engine ??= estimate.engine;
     }
+  }
+  return total;
+}
+
+// ─── Aperçu d'une traduction de dossier ──────────────────────────
+
+export interface FolderTranslationPlan {
+  /** Chapitres qui ont au moins une zone à traduire. */
+  chapters: number;
+  /** Chapitres dont le niveau interdit la traduction automatique : ils ne partiront pas. */
+  blockedChapters: number;
+  pages: number;
+  regions: number;
+  /** Zones que glossaire et mémoire traduisent sans appel. */
+  fromFolder: number;
+  /** Appels prévus à l'IA, tous chapitres confondus. */
+  batches: number;
+  /** Modèle qui fera le travail ; absent quand aucun n'est disponible, avec la raison. */
+  model?: string;
+  reason?: string;
+  /** Pages qui n'ont pas pu être lues. */
+  unreadable: number;
+}
+
+export interface FolderPlanDeps {
+  getChapter: (chapterId: string) => Promise<ChapterView>;
+  planChapterTranslation: (
+    chapterId: string,
+    pageIds: string[],
+    options: { retranslate?: boolean },
+  ) => Promise<{ pages: number; zones: number; fromFolder: number; batches: number; model?: string; reason?: string; unreadable: number }>;
+}
+
+/**
+ * Ce que traduire tout le dossier ferait, avant de rien envoyer : le serveur
+ * lit les pages de chaque chapitre et dit combien d'appels à l'IA il prévoit.
+ */
+export async function planFolderTranslation(chapterIds: string[], deps: FolderPlanDeps, options: { retranslate?: boolean; signal?: AbortSignal } = {}): Promise<FolderTranslationPlan> {
+  const total: FolderTranslationPlan = { chapters: 0, blockedChapters: 0, pages: 0, regions: 0, fromFolder: 0, batches: 0, unreadable: 0 };
+  for (const chapterId of chapterIds) {
+    if (options.signal?.aborted) break;
+    const view = await deps.getChapter(chapterId);
+    if (view.chapter.settings.maxLevel < 2) {
+      total.blockedChapters++;
+      continue;
+    }
+    const pageIds = workPageIds(view);
+    if (pageIds.length === 0) continue;
+    const plan = await deps.planChapterTranslation(chapterId, pageIds, { retranslate: options.retranslate });
+    total.unreadable += plan.unreadable;
+    if (plan.zones === 0) continue;
+    total.chapters++;
+    total.pages += plan.pages;
+    total.regions += plan.zones;
+    total.fromFolder += plan.fromFolder;
+    total.batches += plan.batches;
+    total.model ??= plan.model;
+    if (!plan.model && plan.reason) total.reason ??= plan.reason;
   }
   return total;
 }

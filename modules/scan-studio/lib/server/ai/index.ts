@@ -119,6 +119,26 @@ async function resolveModel(action: AiAction, chapter: ScanChapter, requested: s
   return model;
 }
 
+/** La palette d'IA, pour les traitements de fond (traduction d'un chapitre). */
+export const aiPalette = palette;
+
+/**
+ * Modèle qui traduit un chapitre entier : celui que le chapitre a retenu s'il
+ * est disponible, sinon Codex CLI (l'abonnement du compte connecté, sans
+ * clé), sinon le premier disponible. Sans modèle, la raison dit pourquoi.
+ */
+export async function chapterTranslationModel(chapter: ScanChapter): Promise<{ model: AiPaletteModel } | { reason: string }> {
+  const models = (await (await palette()).models()).translation;
+  const chosen = chapter.settings.aiModels?.translation;
+  const pick =
+    models.find((entry) => entry.available && keyOf(entry) === chosen) ??
+    models.find((entry) => entry.available && entry.provider === "codex") ??
+    models.find((entry) => entry.available);
+  if (pick) return { model: pick };
+  const codex = models.find((entry) => entry.provider === "codex");
+  return { reason: codex?.reason ?? models[0]?.reason ?? "Aucune IA n’est connectée." };
+}
+
 function requireRegion(page: ScanPage, regionId: unknown): ScanRegion {
   const region = isId(regionId) ? page.regions.find((entry) => entry.id === regionId) : undefined;
   if (!region) throw new Error("Zone introuvable sur cette page : enregistrez la page puis réessayez.");
