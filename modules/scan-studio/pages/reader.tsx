@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { ChevronLeft, ChevronRight, FileStack, Maximize, Minimize, PenLine } from "lucide-react";
@@ -171,6 +171,27 @@ function Reader({ chapterId }: { chapterId: string }) {
     document.addEventListener("fullscreenchange", onChange);
     return () => document.removeEventListener("fullscreenchange", onChange);
   }, []);
+  // Page par page : la page tient dans la hauteur visible, flèches comprises. La place prise au-dessus
+  // (en-têtes, ligne du rendu) se mesure, elle change avec la fenêtre, le plein écran et le rendu.
+  const pageFrame = useRef<HTMLDivElement>(null);
+  const [pageHeight, setPageHeight] = useState<number | null>(null);
+  const showRenderLine = version === "translated" && (render.state === "running" || render.state === "stopped" || render.state === "error");
+  useLayoutEffect(() => {
+    if (layout !== "paged") return;
+    const measure = () => {
+      const frame = pageFrame.current;
+      if (!frame) return;
+      // Haut de la page par rapport au haut de sa zone de défilement : il ne bouge pas quand on défile.
+      const scroller = fullscreen ? stage.current : null;
+      const top = frame.getBoundingClientRect().top - (scroller ? scroller.getBoundingClientRect().top - scroller.scrollTop : -window.scrollY);
+      // Sous la page : les flèches (36 px), l'écart (12 px) et une marge (24 px).
+      setPageHeight(Math.max(240, window.innerHeight - top - 72));
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, [layout, fullscreen, showRenderLine, view]);
+
   const toggleFullscreen = () => {
     if (document.fullscreenElement) void document.exitFullscreen();
     else void stage.current?.requestFullscreen().catch(() => undefined);
@@ -224,7 +245,7 @@ function Reader({ chapterId }: { chapterId: string }) {
         </LibraryNotice>
       ) : (
         <div ref={stage} className={cn("flex flex-col gap-4", fullscreen && "overflow-y-auto bg-background p-4")}>
-          {version === "translated" && <RenderLine render={render} onStop={() => controller.current?.abort()} onRetry={() => view && void startRender(view)} />}
+          {showRenderLine && <RenderLine render={render} onStop={() => controller.current?.abort()} onRetry={() => view && void startRender(view)} />}
 
           {layout === "scroll" ? (
             <div className={cn("mx-auto flex w-full flex-col", format === "manga" ? "max-w-4xl gap-3" : "max-w-3xl")}>
@@ -245,7 +266,7 @@ function Reader({ chapterId }: { chapterId: string }) {
             </div>
           ) : (
             <div className="flex flex-col items-center gap-3">
-              <div className="relative flex w-full justify-center">
+              <div ref={pageFrame} className="relative flex w-full justify-center">
                 {/* eslint-disable-next-line @next/next/no-img-element -- pages servies par le module, avec la session */}
                 <img
                   key={pages[current].id}
@@ -254,7 +275,8 @@ function Reader({ chapterId }: { chapterId: string }) {
                   height={pages[current].height}
                   alt={`Page ${current + 1}`}
                   draggable={false}
-                  className={cn("h-auto w-auto max-w-full select-none bg-muted object-contain", fullscreen ? "max-h-[calc(100dvh-6rem)]" : "max-h-[calc(100dvh-13rem)]")}
+                  style={pageHeight ? { maxHeight: pageHeight } : undefined}
+                  className="h-auto max-h-[70dvh] w-auto max-w-full select-none bg-muted object-contain"
                 />
                 {/* Un clic sur un bord tourne la page, dans le sens de lecture. */}
                 <button type="button" aria-label={rightToLeft ? "Page suivante" : "Page précédente"} className="absolute inset-y-0 left-0 w-1/3 cursor-w-resize" onClick={() => go(rightToLeft ? 1 : -1)} />
@@ -309,8 +331,8 @@ function RenderLine({ render, onStop, onRetry }: { render: RenderState; onStop: 
         <>
           <Orb size="sm" state="weaving" className="shrink-0 text-primary" />
           <div className="grid min-w-0 flex-1 gap-1.5">
-            <p className="truncate text-sm font-medium tabular-nums" title={`Pages traduites à rendre · ${render.label}`}>
-              Pages traduites à rendre · {render.label}
+            <p className="truncate text-sm font-medium tabular-nums" title={`${render.label} (pages traduites)`}>
+              {render.label}
             </p>
             <Progress value={Math.round(render.ratio * 100)} aria-label="Rendu des pages traduites" className="h-1" />
           </div>

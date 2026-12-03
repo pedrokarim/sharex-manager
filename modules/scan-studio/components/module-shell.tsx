@@ -51,7 +51,8 @@ export function ModuleShell({ crumbs = [], actions, children }: ModuleShellProps
             ))}
           </nav>
         )}
-        {actions && <div className="ml-auto flex shrink-0 items-center gap-2">{actions}</div>}
+        {/* Bornées à la largeur de l'en-tête : sur un téléphone, les actions passent à la ligne au lieu de sortir de l'écran. */}
+        {actions && <div className="ml-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-2">{actions}</div>}
       </header>
       {children}
     </div>
