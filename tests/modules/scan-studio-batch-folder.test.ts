@@ -78,6 +78,8 @@ function library(chapters: FakeChapter[]) {
         status: "analyzed",
         skipped: chapter.pages[index] === null,
         regionCount: chapter.pages[index]?.length ?? 0,
+        zones: { total: 0, translated: 0 },
+        hasTranslation: false,
         imageUrl: "",
         thumbUrl: "",
         updatedAt: 0,

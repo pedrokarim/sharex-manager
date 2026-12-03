@@ -17,6 +17,7 @@ import { SortableContext, rectSortingStrategy, sortableKeyboardCoordinates, useS
 import { CSS } from "@dnd-kit/utilities";
 import { AnimatePresence, MotionConfig, motion } from "framer-motion";
 import {
+  BookOpen,
   Check,
   CheckCircle2,
   ChevronLeft,
@@ -58,7 +59,8 @@ import { Spinner } from "@/components/ui/spinner";
 import { ActiveBeam } from "@/components/motion/active-beam";
 import { AnalyzeDialog } from "../components/library/analyze-dialog";
 import { dismissChapterJob, jobProgress, stopChapterJob, useChapterJob, type ChapterJob, type ChapterJobKind, type PageJob } from "../lib/chapter-jobs";
-import { buildChapterArchive, saveBlob } from "../components/library/archive-export";
+import { buildChapterArchive, describeArchive, renderStalePages, saveBlob } from "../components/library/archive-export";
+import { TranslationText } from "../components/library/translation-progress";
 import { describeChapterExport, exportChapterPages, renderPageExport } from "../lib/page-export";
 import { ConfirmDeleteDialog } from "../components/library/library-dialogs";
 import { LibraryNotice, PAGE_GRID, PageBoardSkeleton } from "../components/library/library-states";
@@ -77,13 +79,14 @@ import {
   IMPORT_BATCH_SIZE,
   LIBRARY_PATH,
   MAX_IMAGE_BYTES,
-  PAGE_STATUS_LABELS,
+  pageTranslation,
   chapterLabel,
   chunkList,
   countLabel,
   editorHref,
   errorMessage,
   folderHref,
+  readerHref,
   isArchiveName,
   isImageName,
   moveItem,
@@ -467,21 +470,29 @@ function ChapterBoard({ chapterId }: { chapterId: string }) {
 
   // ─── Chapitre ──────────────────────────────────────────────────
 
-  const exportedCount = pages.filter((page) => page.exportUrl).length;
+  // Une page traduite sans rendu à jour est rendue avant de sortir : elle compte déjà.
+  const sendableCount = pages.filter((page) => page.exportUrl || page.hasTranslation).length;
 
+  /** Rend les pages traduites qui n'ont pas de rendu à jour, puis envoie le chapitre dans la galerie. */
   const sendToGallery = async () => {
-    if (sending) return;
+    if (sending || !view) return;
     setSending(true);
+    const pending = toast.loading("Envoi dans la galerie…");
     try {
+      const { result } = await renderStalePages(view, { onProgress: (step) => toast.loading(`${step}…`, { id: pending }) });
+      if (result) void refresh();
+      toast.loading("Copie dans la galerie…", { id: pending });
       const { saved, albumId } = await api.sendChapterToGallery(chapterId);
       // Les pages entrent dans la galerie en privé ; l'album, privé lui aussi, les réunit quand il a pu être créé.
       const where = albumId === undefined ? "en privé" : "dans un album privé";
       const what = saved === 0 ? "Les pages sont déjà dans la galerie" : saved < 2 ? "Page envoyée dans la galerie" : `${saved} pages envoyées dans la galerie`;
-      toast.success(`${what}, ${where}`, {
+      const failed = result && result.failed > 0 ? `, ${countLabel(result.failed, "rendu en échec", "rendus en échec")}` : "";
+      toast.success(`${what}, ${where}${failed}`, {
+        id: pending,
         action: albumId === undefined ? undefined : { label: "Ouvrir l’album", onClick: () => router.push(`/albums/${albumId}`) },
       });
     } catch (error) {
-      toast.error(errorMessage(error, "Envoi dans la galerie impossible."));
+      toast.error(errorMessage(error, "Envoi dans la galerie impossible."), { id: pending });
     } finally {
       setSending(false);
     }
@@ -511,18 +522,18 @@ function ChapterBoard({ chapterId }: { chapterId: string }) {
     }
   };
 
-  /** Archive `.cbz` du chapitre : ses pages exportées, dans l'ordre de lecture, et telles quelles les pages laissées telles quelles. */
+  /** Archive `.cbz` du chapitre : toutes ses pages dans l'ordre de lecture, les traduites rendues d'abord si besoin. */
   const exportArchive = async () => {
     if (archiving || !view) return;
     setArchiving(true);
     const pending = toast.loading("Préparation de l’archive…");
     try {
       const archive = await buildChapterArchive(view, {
-        onPage: (done, total) => toast.loading(`Archive : page ${done} sur ${total}…`, { id: pending }),
+        onProgress: (step) => toast.loading(`${step}…`, { id: pending }),
       });
       saveBlob(archive.blob, archive.fileName);
-      const missing = archive.plan.missing > 0 ? `, ${countLabel(archive.plan.missing, "page pas encore exportée", "pages pas encore exportées")}` : "";
-      toast.success(`${countLabel(archive.plan.pages.length, "page", "pages")} dans l’archive${missing}`, { id: pending });
+      toast.success(`Archive prête : ${describeArchive(archive)}`, { id: pending });
+      if (archive.rendered) void refresh();
     } catch (error) {
       toast.error(errorMessage(error, "Export de l’archive impossible."), { id: pending });
     } finally {
@@ -611,6 +622,12 @@ function ChapterBoard({ chapterId }: { chapterId: string }) {
             <Button variant="outline" size="icon" disabled={!view} onClick={() => setSettingsOpen(true)} aria-label="Réglages du chapitre" title="Réglages du chapitre">
               <Settings2 className="h-4 w-4" />
             </Button>
+            <Button asChild variant="outline" className="gap-2">
+              <Link href={readerHref(chapterId)}>
+                <BookOpen className="h-4 w-4" />
+                Lire
+              </Link>
+            </Button>
             <GatedAction label="Analyser" icon={ScanText} blocked={analyzeBlocked} onClick={() => setAnalyzeOpen(true)} />
             <GatedAction label="Traduire" icon={Languages} blocked={translateBlocked} onClick={() => setTranslateOpen(true)} />
             <Button
@@ -639,11 +656,11 @@ function ChapterBoard({ chapterId }: { chapterId: string }) {
                   <ImageDown aria-hidden />
                   Rendre toutes les pages traduites
                 </DropdownMenuItem>
-                <DropdownMenuItem disabled={exportedCount === 0} onClick={() => void exportArchive()}>
+                <DropdownMenuItem onClick={() => void exportArchive()}>
                   <FileArchive aria-hidden />
                   Archive .cbz du chapitre
                 </DropdownMenuItem>
-                <DropdownMenuItem disabled={exportedCount === 0} onClick={() => void sendToGallery()}>
+                <DropdownMenuItem disabled={sendableCount === 0} onClick={() => void sendToGallery()}>
                   <ImageUp aria-hidden />
                   Envoyer dans la galerie
                 </DropdownMenuItem>
@@ -1056,14 +1073,12 @@ function PageTile({ page, index, total, sorting, job, jobKind, onOpen, onMove, o
               </p>
               {status ? (
                 <ActionStatus state={status} className="flex max-w-full" />
-              ) : (
-                <p className="truncate text-xs text-muted-foreground tabular-nums" title={job?.detail}>
-                  {job && jobKind && job.state !== "skipped"
-                    ? jobLabel(job, jobKind)
-                    : page.skipped
-                      ? "Laissée telle quelle"
-                      : `${PAGE_STATUS_LABELS[page.status]} · ${countLabel(page.regionCount, "zone", "zones")}`}
+              ) : job && jobKind && job.state !== "skipped" ? (
+                <p className="truncate text-xs text-muted-foreground tabular-nums" title={job.detail}>
+                  {jobLabel(job, jobKind)}
                 </p>
+              ) : (
+                <TranslationText state={pageTranslation(page)} />
               )}
             </div>
             <ObjectMenuButton

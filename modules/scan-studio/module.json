@@ -96,6 +96,11 @@
       "component": "pages/chapter.tsx"
     },
     {
+      "path": "read",
+      "title": "Lecture",
+      "component": "pages/reader.tsx"
+    },
+    {
       "path": "edit",
       "title": "Atelier",
       "component": "pages/editor.tsx"

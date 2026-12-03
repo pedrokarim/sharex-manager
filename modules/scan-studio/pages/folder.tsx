@@ -8,6 +8,7 @@ import {
   ArrowDown,
   ArrowUp,
   BookA,
+  BookOpen,
   BookOpenText,
   Eye,
   FileArchive,
@@ -28,10 +29,10 @@ import { toast } from "sonner";
 import { ActionStatus, useFeedback, type FeedbackState } from "@/components/feedback";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { Progress } from "@/components/ui/progress";
 import { ActiveBeam } from "@/components/motion/active-beam";
 import { ActivityLine, ActivityProgress } from "../components/library/activity-line";
-import { buildChapterArchive, saveBlob } from "../components/library/archive-export";
+import { TranslationProgress, TranslationText } from "../components/library/translation-progress";
+import { buildChapterArchive, describeArchive, saveBlob } from "../components/library/archive-export";
 import { FolderBatchDialog, type FolderBatchAction } from "../components/library/folder-batch-dialog";
 import { GlossaryDialog } from "../components/library/glossary-dialog";
 import { ChapterDialog, ConfirmDeleteDialog } from "../components/library/library-dialogs";
@@ -48,12 +49,12 @@ import {
   LIBRARY_PATH,
   chapterHref,
   chapterLabel,
+  readerHref,
   countLabel,
   errorMessage,
   moveItem,
   orderByIds,
-  progressRatio,
-  progressSummary,
+  chapterTranslation,
   sameOrder,
   settingsSummary,
   suggestNextNumber,
@@ -224,15 +225,16 @@ function FolderChapters({ folderId }: { folderId: string }) {
     await refresh();
   };
 
-  /** Archive `.cbz` d'un chapitre : ses pages exportées, dans l'ordre de lecture. */
+  /** Archive `.cbz` d'un chapitre : toutes ses pages, les traduites rendues d'abord si besoin. */
   const exportArchive = async (chapter: ChapterSummary) => {
     const label = chapterLabel(chapter);
     const pending = toast.loading(`${label} : préparation de l’archive…`);
     try {
-      const archive = await buildChapterArchive(await api.getChapter(chapter.id));
+      const archive = await buildChapterArchive(await api.getChapter(chapter.id), {
+        onProgress: (step) => toast.loading(`${label} · ${step}…`, { id: pending }),
+      });
       saveBlob(archive.blob, archive.fileName);
-      const missing = archive.plan.missing > 0 ? `, ${countLabel(archive.plan.missing, "page pas encore exportée", "pages pas encore exportées")}` : "";
-      toast.success(`${label} : ${countLabel(archive.plan.pages.length, "page", "pages")} dans l’archive${missing}`, { id: pending });
+      toast.success(`${label} : ${describeArchive(archive)}`, { id: pending });
     } catch (error) {
       toast.error(errorMessage(error, "Export de l’archive impossible."), { id: pending });
     }
@@ -455,14 +457,15 @@ function ChapterRow({ chapter, first, last, onDrop, onMove, onRename, onDelete, 
   const controls = useDragControls();
   const href = chapterHref(chapter.id);
   const label = chapterLabel(chapter);
-  const summary = progressSummary(chapter.progress, chapter.pageCount);
+  const translation = chapterTranslation(chapter);
 
   /** Les mêmes entrées derrière « … » et au clic droit. */
   const entries: MenuEntry[] = [
     { key: "open", label: "Ouvrir", icon: BookOpenText, href },
+    { key: "read", label: "Lire", icon: BookOpen, href: readerHref(chapter.id) },
     { key: "rename", label: "Renommer", icon: Pencil, onSelect: onRename },
     { key: "share", label: "Visibilité…", icon: Eye, onSelect: onShare, separatorBefore: true },
-    { key: "archive", label: "Exporter en .cbz", icon: FileArchive, onSelect: onArchive, disabled: chapter.progress.exported === 0 },
+    { key: "archive", label: "Exporter en .cbz", icon: FileArchive, onSelect: onArchive, disabled: chapter.pageCount === 0 },
     { key: "up", label: "Monter", icon: ArrowUp, onSelect: () => onMove(-1), disabled: first, separatorBefore: true },
     { key: "down", label: "Descendre", icon: ArrowDown, onSelect: () => onMove(1), disabled: last },
     { key: "delete", label: "Supprimer", icon: Trash2, onSelect: onDelete, destructive: true, separatorBefore: true },
@@ -514,21 +517,20 @@ function ChapterRow({ chapter, first, last, onDrop, onMove, onRename, onDelete, 
                   <ActivityLine activities={[activity]} className="md:hidden" />
                 </>
               ) : (
-                <p className="truncate text-xs text-muted-foreground tabular-nums">
-                  {countLabel(chapter.pageCount, "page", "pages")}
-                  {chapter.visibility && chapter.visibility !== "private" && ` · ${visibilityLabel(chapter.visibility).toLowerCase()}`}
-                  <span className="md:hidden"> · {summary}</span>
-                </p>
+                <>
+                  <p className="truncate text-xs text-muted-foreground tabular-nums">
+                    {countLabel(chapter.pageCount, "page", "pages")}
+                    {chapter.visibility && chapter.visibility !== "private" && ` · ${visibilityLabel(chapter.visibility).toLowerCase()}`}
+                  </p>
+                  <TranslationText state={translation} className="md:hidden" />
+                </>
               )}
             </div>
             <div className="hidden w-56 shrink-0 flex-col gap-1.5 md:flex">
               {activity ? (
                 <ActivityProgress activity={activity} label={label} />
               ) : (
-                <>
-                  <Progress value={Math.round(progressRatio(chapter.progress, chapter.pageCount) * 100)} aria-label={`Avancement de ${label}`} className="h-1.5" />
-                  <p className="truncate text-xs text-muted-foreground tabular-nums">{summary}</p>
-                </>
+                <TranslationProgress state={translation} label={label} />
               )}
             </div>
             <ObjectMenuButton entries={entries} label={`Actions de ${label}`} />

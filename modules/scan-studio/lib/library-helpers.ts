@@ -9,13 +9,16 @@ import {
   MODULE_NAME,
   type AutomationLevel,
   type ChapterSettings,
+  type ChapterSummary,
   type ChapterVisibility,
   type LinkImportJob,
   type LinkPreview,
+  type PageSummary,
   type PageStatus,
   type ReadingFormat,
   type SourceErrorKind,
   type SourceLanguage,
+  type ZoneProgress,
 } from "./types";
 
 // ─── Adresses ────────────────────────────────────────────────────
@@ -28,6 +31,11 @@ export function folderHref(folderId: string): string {
 
 export function chapterHref(chapterId: string): string {
   return `${LIBRARY_PATH}/chapter?id=${chapterId}`;
+}
+
+/** Visionneuse d'un chapitre : ses pages comme un lecteur les verra. */
+export function readerHref(chapterId: string): string {
+  return `${LIBRARY_PATH}/read?id=${chapterId}`;
 }
 
 export function editorHref(pageId: string): string {
@@ -266,31 +274,39 @@ export const PAGE_STATUS_LABELS: Record<PageStatus, string> = {
   exported: "Exportée",
 };
 
-const PROGRESS_WORDS: Record<Exclude<PageStatus, "imported">, [string, string]> = {
-  analyzed: ["analysée", "analysées"],
-  translated: ["traduite", "traduites"],
-  reviewed: ["relue", "relues"],
-  exported: ["exportée", "exportées"],
-};
+/** Où en est la traduction : finie (vert), pas finie (rouge), ou rien à en dire. */
+export type TranslationTone = "done" | "pending" | "idle";
 
-/** Part du chemin parcourue par un chapitre, de 0 à 1 : chaque état vaut un quart de plus. */
-export function progressRatio(progress: Record<PageStatus, number>, pageCount: number): number {
-  if (pageCount <= 0) return 0;
-  const steps = PAGE_STATUS_ORDER.length - 1;
-  const done = PAGE_STATUS_ORDER.reduce((sum, status, rank) => sum + (progress[status] ?? 0) * rank, 0);
-  return Math.max(0, Math.min(1, done / (steps * pageCount)));
+export interface TranslationState {
+  tone: TranslationTone;
+  /** « 9 sur 12 zones traduites ». */
+  text: string;
+  /** Part des zones traduites, de 0 à 1. */
+  ratio: number;
 }
 
-/** « 3 analysées, 2 traduites » : seuls les états atteints sont cités. */
-export function progressSummary(progress: Record<PageStatus, number>, pageCount: number): string {
-  if (pageCount <= 0) return "Aucune page";
-  const parts: string[] = [];
-  for (const status of PAGE_STATUS_ORDER) {
-    if (status === "imported") continue;
-    const count = progress[status] ?? 0;
-    if (count > 0) parts.push(countLabel(count, ...PROGRESS_WORDS[status]));
-  }
-  return parts.length > 0 ? parts.join(", ") : "Rien de commencé";
+const zonesText = (zones: ZoneProgress) => `${zones.translated} sur ${zones.total} ${zones.total < 2 ? "zone traduite" : "zones traduites"}`;
+
+/**
+ * Avancement d'un chapitre, compté en zones : les zones traduites sur les
+ * zones à traduire, et les pages pas encore analysées, qui en cachent peut-être
+ * d'autres. Fini seulement quand tout est traduit et tout est analysé.
+ */
+export function chapterTranslation(chapter: Pick<ChapterSummary, "zones" | "unanalyzed" | "pageCount">): TranslationState {
+  const { zones, unanalyzed } = chapter;
+  if (chapter.pageCount === 0) return { tone: "idle", text: "Aucune page", ratio: 0 };
+  const waiting = unanalyzed > 0 ? countLabel(unanalyzed, "page à analyser", "pages à analyser") : "";
+  if (zones.total === 0) return waiting ? { tone: "pending", text: waiting, ratio: 0 } : { tone: "done", text: "Aucun texte à traduire", ratio: 1 };
+  const done = zones.translated >= zones.total && unanalyzed === 0;
+  return { tone: done ? "done" : "pending", text: waiting ? `${zonesText(zones)} · ${waiting}` : zonesText(zones), ratio: zones.translated / zones.total };
+}
+
+/** Avancement d'une page : ses zones traduites sur ses zones à traduire. */
+export function pageTranslation(page: Pick<PageSummary, "zones" | "skipped" | "status" | "regionCount">): TranslationState {
+  if (page.skipped) return { tone: "idle", text: "Laissée telle quelle", ratio: 0 };
+  if (page.status === "imported" && page.regionCount === 0) return { tone: "pending", text: "À analyser", ratio: 0 };
+  if (page.zones.total === 0) return { tone: "done", text: "Aucun texte à traduire", ratio: 1 };
+  return { tone: page.zones.translated >= page.zones.total ? "done" : "pending", text: zonesText(page.zones), ratio: page.zones.translated / page.zones.total };
 }
 
 // ─── Réglages ────────────────────────────────────────────────────

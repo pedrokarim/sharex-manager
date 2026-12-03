@@ -81,6 +81,15 @@ export async function renderPageExport(view: PageView, signal?: AbortSignal): Pr
 
 // ─── Tout un chapitre ────────────────────────────────────────────
 
+/**
+ * Pages à rendre avant d'en sortir le chapitre (archive, galerie) : celles
+ * qui ont au moins une traduction et dont le rendu manque ou date d'avant
+ * leur dernière modification. Une page sans traduction sort telle quelle.
+ */
+export function pagesToRender(pages: Pick<PageSummary, "id" | "skipped" | "exportUrl" | "exportFresh" | "hasTranslation">[]): string[] {
+  return pages.filter((page) => !page.skipped && page.hasTranslation && !(page.exportUrl && page.exportFresh)).map((page) => page.id);
+}
+
 export interface ChapterExportDeps {
   getPage: (pageId: string) => Promise<PageView>;
   render: (view: PageView, signal?: AbortSignal) => Promise<Blob>;

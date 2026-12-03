@@ -17,6 +17,7 @@ import path from "path";
 import { getAbsoluteUploadPath } from "@/lib/config";
 import { sortNatural } from "../natural-sort";
 import { isPageStatus, sanitizeRegions } from "../sanitize-page";
+import { awaitsAnalysis, zoneProgress } from "../translate-zones";
 import {
   assetExists,
   assetPath,
@@ -133,6 +134,9 @@ export function summarizePage(page: ScanPage): PageSummary {
     imageUrl: assetUrl(page.source.file),
     thumbUrl: thumbUrl(pageThumbName(page.id)),
     exportUrl: page.exported ? assetUrl(page.exported.file) : undefined,
+    ...(page.exported ? { exportFresh: page.exported.at >= page.updatedAt } : {}),
+    zones: zoneProgress(page.regions),
+    hasTranslation: page.regions.some((region) => region.translation.text.trim()),
     updatedAt: page.updatedAt,
   };
 }
@@ -155,9 +159,17 @@ function publicPathOf(chapter: ScanChapter, folder: ScanFolder | null): string |
 
 function summarizeChapter(chapter: ScanChapter, pages = pagesOf(chapter), folder: ScanFolder | null = readFolder(chapter.folderId)): ChapterSummary {
   const progress: Record<PageStatus, number> = { imported: 0, analyzed: 0, translated: 0, reviewed: 0, exported: 0 };
+  const zones = { total: 0, translated: 0 };
+  let unanalyzed = 0;
   let updatedAt = chapter.updatedAt;
   for (const page of pages) {
     if (page.status in progress) progress[page.status]++;
+    if (!page.skipped) {
+      const counted = zoneProgress(page.regions);
+      zones.total += counted.total;
+      zones.translated += counted.translated;
+    }
+    if (awaitsAnalysis(page)) unanalyzed++;
     // Enregistrer une page ne réécrit pas son chapitre : la date la plus récente se lit ici.
     updatedAt = Math.max(updatedAt, page.updatedAt);
   }
@@ -168,6 +180,8 @@ function summarizeChapter(chapter: ScanChapter, pages = pagesOf(chapter), folder
     title: chapter.title,
     pageCount: pages.length,
     progress,
+    zones,
+    unanalyzed,
     cover: pages[0] ? thumbUrl(pageThumbName(pages[0].id)) : undefined,
     visibility: visibilityOf(chapter),
     publishablePages: countPublishable(pages),

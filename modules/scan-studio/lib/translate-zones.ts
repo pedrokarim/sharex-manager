@@ -4,7 +4,7 @@
  * chapitre qui tourne sur le serveur (§ 7.5 du dossier).
  */
 
-import type { PageStatus, RegionKind, ScanRegion, TranslationBatch, TranslationItem, TranslationResult } from "./types";
+import type { PageStatus, RegionKind, ScanRegion, TranslationBatch, TranslationItem, TranslationResult, ZoneProgress } from "./types";
 
 // ─── Sélection des zones ─────────────────────────────────────────
 
@@ -74,6 +74,17 @@ export function applyTranslations(
     return { ...region, translation: { text, status: "proposed" as const, engine, history } };
   });
   return { regions: next, applied };
+}
+
+/** Zones à traduire d'une page, et combien portent déjà une traduction. */
+export function zoneProgress(regions: ScanRegion[], skipKinds: RegionKind[] = SKIPPED_KINDS): ZoneProgress {
+  const translatable = regions.filter((region) => isTranslatable(region, skipKinds));
+  return { total: translatable.length, translated: translatable.filter((region) => region.translation.text.trim()).length };
+}
+
+/** Une page sans zone ni analyse : elle attend encore l'analyse. */
+export function awaitsAnalysis(page: { skipped?: boolean; status: PageStatus; regions: unknown[] }): boolean {
+  return !page.skipped && page.status === "imported" && page.regions.length === 0;
 }
 
 /** Toutes les zones à traduire de la page portent un texte, et il y en a au moins une. */

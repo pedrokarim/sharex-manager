@@ -22,12 +22,11 @@ import {
   type BatchRunner,
   type FolderTranslationPlan,
 } from "../../lib/folder-batch";
-import { planChapterArchive } from "../../lib/library-archive";
 import { describeChapterExport, exportChapterPages, renderPageExport } from "../../lib/page-export";
 import { chapterLabel, countLabel, errorMessage, formatNumber } from "../../lib/library-helpers";
 import { stopJobRequest } from "@/lib/jobs/client";
 import type { ChapterSettings, ChapterSummary } from "../../lib/types";
-import { buildChapterArchive, saveBlob } from "./archive-export";
+import { buildChapterArchive, describeArchive, saveBlob } from "./archive-export";
 import { PageTaskList, type PageTask } from "./page-task-list";
 
 export type FolderBatchAction = "analyze" | "translate" | "render" | "archive";
@@ -60,11 +59,10 @@ const RUN_LABELS: Record<FolderBatchAction, string> = { analyze: "Analyser", tra
 /** Export d'un chapitre du lot : une archive `.cbz`, proposée au téléchargement dès qu'elle est prête. */
 const archiveRunner: BatchRunner = async (chapter, { signal, report }) => {
   const view = await api.getChapter(chapter.id);
-  if (planChapterArchive(view.pages).pages.length === 0) return { state: "skipped", detail: "Aucune page exportée" };
-  const archive = await buildChapterArchive(view, { signal, onPage: (done, total) => report(`Page ${done} sur ${total}`, done / total) });
+  if (view.pages.length === 0) return { state: "skipped", detail: "Aucune page" };
+  const archive = await buildChapterArchive(view, { signal, onProgress: report });
   saveBlob(archive.blob, archive.fileName);
-  const missing = archive.plan.missing > 0 ? `, ${countLabel(archive.plan.missing, "page pas encore exportée", "pages pas encore exportées")}` : "";
-  return { state: "done", detail: `${countLabel(archive.plan.pages.length, "page", "pages")}${missing}` };
+  return { state: "done", detail: describeArchive(archive) };
 };
 
 /**

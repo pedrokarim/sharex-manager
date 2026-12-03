@@ -171,10 +171,10 @@ export function createBlobSink(flushBytes = 32 * 1024 * 1024): ArchiveSink & { f
 
 /** Ce qu'une archive de chapitre contiendra, d'après les pages du chapitre. */
 export interface ChapterArchivePlan {
-  /** Pages rangées, dans l'ordre de lecture. */
+  /** Pages rangées, dans l'ordre de lecture : toutes celles du chapitre. */
   pages: { pageId: string; url: string; name: string }[];
-  /** Pages ni exportées ni « laissées telles quelles » : absentes de l'archive. */
-  missing: number;
+  /** Pages sans rendu, rangées dans leur version originale (pas encore traduites). */
+  original: number;
 }
 
 function extensionOfUrl(url: string): string {
@@ -184,19 +184,16 @@ function extensionOfUrl(url: string): string {
 }
 
 /**
- * Pages d'une archive de chapitre, dans l'ordre de lecture : le rendu de
- * chaque page exportée, et l'image telle quelle d'une page « laissée telle
- * quelle » (couverture, bannière), à sa place. Une page qui n'est ni l'un ni
- * l'autre n'est pas prête : elle est comptée, pas rangée. Les noms se suivent
- * sans trou, complétés de zéros.
+ * Pages d'une archive de chapitre, toutes, dans l'ordre de lecture : le rendu
+ * d'une page qui en a un, l'image d'origine sinon. Un chapitre pas fini de
+ * traduire sort donc quand même, ses pages non traduites en version
+ * originale ; une page laissée telle quelle (couverture, bannière) sort
+ * toujours sans retouche. Les noms se suivent sans trou, complétés de zéros.
  */
 export function planChapterArchive(pages: { id: string; skipped: boolean; imageUrl: string; exportUrl?: string }[]): ChapterArchivePlan {
-  const kept = pages.flatMap((page) => {
-    const url = page.skipped ? page.imageUrl : page.exportUrl;
-    return url ? [{ pageId: page.id, url }] : [];
-  });
+  const kept = pages.map((page) => ({ pageId: page.id, url: !page.skipped && page.exportUrl ? page.exportUrl : page.imageUrl }));
   return {
     pages: kept.map((page, index) => ({ ...page, name: archivePageName(index, kept.length, extensionOfUrl(page.url)) })),
-    missing: pages.length - kept.length,
+    original: pages.filter((page) => !page.skipped && !page.exportUrl).length,
   };
 }

@@ -254,8 +254,12 @@ export interface ChapterSummary {
   number: string;
   title?: string;
   pageCount: number;
-  /** Nombre de pages par état, pour l'avancement. */
+  /** Nombre de pages par état. */
   progress: Record<PageStatus, number>;
+  /** Zones à traduire de tout le chapitre, et combien le sont : c'est l'avancement affiché. */
+  zones: ZoneProgress;
+  /** Pages jamais analysées (ni zone ni analyse), hors pages laissées telles quelles. */
+  unanalyzed: number;
   cover?: string;
   /** Absente : privé. */
   visibility?: ChapterVisibility;
@@ -264,6 +268,12 @@ export interface ChapterSummary {
   /** Adresse de lecture publique, quand le chapitre est public. */
   publicPath?: string;
   updatedAt: number;
+}
+
+/** Zones à traduire (texte d'origine, hors onomatopées et décor) et zones déjà traduites. */
+export interface ZoneProgress {
+  total: number;
+  translated: number;
 }
 
 export interface PageSummary {
@@ -280,6 +290,12 @@ export interface PageSummary {
   imageUrl: string;
   thumbUrl: string;
   exportUrl?: string;
+  /** Le dernier export suit la page : rien n'a changé depuis. Absent sans export. */
+  exportFresh?: boolean;
+  /** Zones à traduire, et combien le sont. */
+  zones: ZoneProgress;
+  /** Au moins une zone porte une traduction : sans rendu, la page sort en version originale. */
+  hasTranslation: boolean;
   updatedAt: number;
 }
 

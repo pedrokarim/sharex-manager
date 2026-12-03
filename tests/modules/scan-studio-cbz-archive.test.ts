@@ -73,7 +73,7 @@ describe("archive .cbz : noms", () => {
 });
 
 describe("archive .cbz : contenu", () => {
-  it("range les pages exportées dans l'ordre, et telles quelles les pages laissées telles quelles", () => {
+  it("range toutes les pages dans l'ordre : le rendu quand il existe, l'image d'origine sinon", () => {
     const plan = planChapterArchive([
       { id: "p1", skipped: true, imageUrl: "/data/assets/cover.jpg", exportUrl: undefined },
       { id: "p2", skipped: false, imageUrl: "/data/assets/a.png", exportUrl: "/data/assets/a-export.png" },
@@ -82,14 +82,16 @@ describe("archive .cbz : contenu", () => {
       { id: "p4", skipped: true, imageUrl: "/data/assets/c.webp", exportUrl: "/data/assets/c-export.png" },
       { id: "p5", skipped: false, imageUrl: "/data/assets/d.png", exportUrl: "/data/assets/d-export.webp?v=2" },
     ]);
-    expect(plan.missing).toBe(1);
+    // Un chapitre pas fini de traduire sort quand même : la page sans rendu part en version originale.
+    expect(plan.original).toBe(1);
     expect(plan.pages).toEqual([
       { pageId: "p1", url: "/data/assets/cover.jpg", name: "001.jpg" },
       { pageId: "p2", url: "/data/assets/a-export.png", name: "002.png" },
-      { pageId: "p4", url: "/data/assets/c.webp", name: "003.webp" },
-      { pageId: "p5", url: "/data/assets/d-export.webp?v=2", name: "004.webp" },
+      { pageId: "p3", url: "/data/assets/b.png", name: "003.png" },
+      { pageId: "p4", url: "/data/assets/c.webp", name: "004.webp" },
+      { pageId: "p5", url: "/data/assets/d-export.webp?v=2", name: "005.webp" },
     ]);
-    expect(planChapterArchive([])).toEqual({ pages: [], missing: 0 });
+    expect(planChapterArchive([])).toEqual({ pages: [], original: 0 });
   });
 
   it("écrit un zip lisible, page après page, sans jamais en tenir deux en mémoire", async () => {
