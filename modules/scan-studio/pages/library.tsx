@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { DropZone } from "@/components/ui/drop-zone";
 import { Spinner } from "@/components/ui/spinner";
 import { ActiveBeam } from "@/components/motion/active-beam";
-import { ActivityLine } from "../components/library/activity-line";
+import { ActivityOverlay } from "../components/library/activity-line";
 import { ChapterExportDialog, isZipFile, useChapterExportQueue } from "../components/library/chapter-export-dialog";
 import { GalleryImportDialog } from "../components/library/gallery-import-dialog";
 import { ConfirmDeleteDialog, NameDialog } from "../components/library/library-dialogs";
@@ -293,6 +293,7 @@ function FolderCard({
             ) : (
               <BookOpenText aria-hidden className="absolute inset-0 m-auto h-8 w-8 text-muted-foreground/50" />
             )}
+            <ActivityOverlay activities={activities} />
           </Link>
         </ActiveBeam>
         <div className="flex items-start gap-1 px-0.5">
@@ -302,8 +303,6 @@ function FolderCard({
             </Link>
             {status ? (
               <ActionStatus state={status} className="flex max-w-full" />
-            ) : activities.length > 0 ? (
-              <ActivityLine activities={activities} />
             ) : (
               <p className="truncate text-xs text-muted-foreground tabular-nums">
                 {countLabel(folder.chapterCount, "chapitre", "chapitres")} · {countLabel(folder.pageCount, "page", "pages")}

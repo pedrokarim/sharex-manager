@@ -28,8 +28,9 @@ export function ActivityLine({ activities, className }: { activities: ScanActivi
   const text = single ? `${activityTitle(single)} · ${activityCount(single)}` : `${activities.length} traitements en cours`;
   return (
     <p className={cn("flex min-w-0 items-center gap-1.5 text-xs text-primary", className)} role="status" title={text}>
-      <Orb size="xs" state={single?.kind === "analyze" ? "solving" : "weaving"} className="shrink-0" />
-      <span className="min-w-0 truncate font-medium tabular-nums shimmer">{text}</span>
+      <Orb size="sm" state={single?.kind === "analyze" ? "solving" : "weaving"} className="shrink-0" />
+      {/* Le reflet passe du texte plein à la couleur du thème : lisible, et visiblement vivant. */}
+      <span className="min-w-0 truncate font-medium tabular-nums shimmer [--shimmer-base:var(--foreground)] [--shimmer-highlight:var(--primary)]">{text}</span>
     </p>
   );
 }
@@ -42,5 +43,28 @@ export function ActivityProgress({ activity, label }: { activity: ScanActivity; 
       <Progress value={value} aria-label={`${activityTitle(activity)} sur ${label}`} className="h-1.5" />
       <ActivityLine activities={[activity]} />
     </>
+  );
+}
+
+/**
+ * Sur la couverture d'un dossier : ce qui tourne dans ses chapitres, posé sur
+ * un fond plein en bas de l'image pour rester lisible sur n'importe quelle
+ * couverture, avec l'avancement d'ensemble.
+ */
+export function ActivityOverlay({ activities }: { activities: ScanActivity[] }) {
+  if (activities.length === 0) return null;
+  const single = activities.length === 1 ? activities[0] : null;
+  const settled = activities.reduce((sum, entry) => sum + entry.settled, 0);
+  const total = activities.reduce((sum, entry) => sum + entry.total, 0);
+  const text = single ? `${NAMES[single.kind]} · ${single.settled}/${single.total}` : `${activities.length} en cours`;
+  const full = single ? `${activityTitle(single)} · ${activityCount(single)}` : `${activities.length} traitements en cours`;
+  return (
+    <div className="absolute inset-x-1.5 bottom-1.5 grid gap-1.5 rounded-md border bg-background/95 px-2 py-1.5 shadow-sm" role="status" title={full}>
+      <p className="flex min-w-0 items-center gap-1.5 text-xs font-medium text-foreground">
+        <Orb size="sm" state={single?.kind === "analyze" ? "solving" : "weaving"} className="shrink-0 text-primary" />
+        <span className="min-w-0 truncate tabular-nums shimmer [--shimmer-base:var(--foreground)] [--shimmer-highlight:var(--primary)]">{text}</span>
+      </p>
+      <Progress value={total > 0 ? Math.round((settled / total) * 100) : 0} aria-label={full} className="h-1" />
+    </div>
   );
 }
