@@ -804,7 +804,7 @@ function ChapterBoard({ chapterId }: { chapterId: string }) {
         />
       )}
 
-      <AnalyzeDialog open={analyzeOpen} onOpenChange={setAnalyzeOpen} chapterId={chapterId} pages={pages} analyze={analyzePages} />
+      <AnalyzeDialog open={analyzeOpen} onOpenChange={setAnalyzeOpen} chapterId={chapterId} folderId={view?.folder.id} pages={pages} analyze={analyzePages} />
 
       <TranslateDialog open={translateOpen} onOpenChange={setTranslateOpen} chapterId={chapterId} pages={pages} />
 

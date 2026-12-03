@@ -310,6 +310,8 @@ describe("traduction d'un chapitre par l'IA connectée, sur le serveur", () => {
     const done = getJob(job.id)!;
     const data = done.data as ChapterJob;
     expect(done.state).toBe("done");
+    // Le dossier voyage avec la tâche : la bibliothèque montre sur sa carte qu'une traduction tourne.
+    expect(data.folderId).toMatch(/^[a-z0-9]{12}$/);
     expect(data.pages[pageIds[0]]).toMatchObject({ state: "done", detail: "2 zones traduites" });
     expect(data.pages[pageIds[1]]).toMatchObject({ state: "skipped" });
     expect(data.pages[pageIds[3]]).toMatchObject({ state: "skipped", detail: "Rien à traduire" });

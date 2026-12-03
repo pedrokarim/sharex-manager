@@ -17,6 +17,8 @@ interface AnalyzeDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   chapterId: string;
+  /** Dossier du chapitre, pour que la bibliothèque montre l'analyse sur sa carte. */
+  folderId?: string;
   /** Toutes les pages du chapitre, dans l'ordre de lecture : leur rang donne leur numéro. */
   pages: PageSummary[];
   /** L'analyse du module (`lib/analysis`), passée par la page. */
@@ -29,7 +31,7 @@ interface AnalyzeDialogProps {
  * navigateur). La fenêtre se ferme aussitôt : la planche du chapitre montre où
  * en est chaque page, et c'est là qu'on arrête le traitement.
  */
-export function AnalyzeDialog({ open, onOpenChange, chapterId, pages, analyze }: AnalyzeDialogProps) {
+export function AnalyzeDialog({ open, onOpenChange, chapterId, folderId, pages, analyze }: AnalyzeDialogProps) {
   // Les pages « laissées telles quelles » ne s'analysent pas : elles ne sont pas proposées.
   const candidates = useMemo(() => pages.map((page, index) => ({ page, number: index + 1 })).filter((entry) => !entry.page.skipped), [pages]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -50,7 +52,7 @@ export function AnalyzeDialog({ open, onOpenChange, chapterId, pages, analyze }:
     // Dans l'ordre de lecture, quel que soit l'ordre des clics.
     const ids = candidates.filter((entry) => selected.has(entry.page.id)).map((entry) => entry.page.id);
     if (ids.length === 0) return;
-    if (!startAnalysisJob(chapterId, ids, { replace }, analyze)) {
+    if (!startAnalysisJob(chapterId, ids, { replace, folderId }, analyze)) {
       feedback.info("Un traitement tourne déjà sur ce chapitre. Attendez sa fin, ou arrêtez-le depuis la planche.");
       return;
     }

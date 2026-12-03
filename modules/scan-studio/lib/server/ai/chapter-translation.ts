@@ -373,7 +373,7 @@ export function startChapterTranslation(request: ChapterTranslationRequest): Job
       title: `Traduction · ${label}`,
       href: `/m/scan-studio/chapter?id=${encodeURIComponent(chapter.id)}`,
       target: chapter.id,
-      data: createJob(chapter.id, "translate", pageIds),
+      data: { ...createJob(chapter.id, "translate", pageIds), folderId: chapter.folderId },
     },
     (context) =>
       runTranslation({ ...request, pageIds }, context).catch((error: unknown) => {

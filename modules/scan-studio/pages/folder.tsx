@@ -29,6 +29,8 @@ import { ActionStatus, useFeedback, type FeedbackState } from "@/components/feed
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Progress } from "@/components/ui/progress";
+import { ActiveBeam } from "@/components/motion/active-beam";
+import { ActivityLine, ActivityProgress } from "../components/library/activity-line";
 import { buildChapterArchive, saveBlob } from "../components/library/archive-export";
 import { FolderBatchDialog, type FolderBatchAction } from "../components/library/folder-batch-dialog";
 import { GlossaryDialog } from "../components/library/glossary-dialog";
@@ -40,6 +42,7 @@ import { useDialogTarget } from "../components/library/use-dialog-target";
 import { VisibilityDialog } from "../components/library/visibility-dialog";
 import { ModuleShell } from "../components/module-shell";
 import { analysisBlocker, analyzePages } from "../lib/analysis";
+import { useScanActivity, type ScanActivity } from "../lib/chapter-jobs";
 import { api } from "../lib/client";
 import {
   LIBRARY_PATH,
@@ -124,6 +127,17 @@ function FolderChapters({ folderId }: { folderId: string }) {
       if (snapshots.has(folderId)) toast.error(errorMessage(error, "Le dossier n’a pas pu être relu : la liste n’est peut-être pas à jour."));
     }
   }, [folderId, store]);
+
+  // Ce qui tourne sur les chapitres, où que ce soit lancé. Un traitement qui
+  // finit change l'avancement de son chapitre : la liste est relue.
+  const activity = useScanActivity();
+  const runningKey = activity.map((entry) => entry.chapterId).sort().join(",");
+  const previousRunning = useRef(runningKey);
+  useEffect(() => {
+    const before = previousRunning.current.split(",").filter(Boolean);
+    previousRunning.current = runningKey;
+    if (before.some((id) => !runningKey.split(",").includes(id))) void refresh();
+  }, [runningKey, refresh]);
 
   useEffect(() => {
     void refresh();
@@ -333,6 +347,7 @@ function FolderChapters({ folderId }: { folderId: string }) {
                     onShare={() => sharing.show(chapter)}
                     onArchive={() => void exportArchive(chapter)}
                     status={rowTarget === chapter.id ? rowFeedback.state : null}
+                    activity={activity.find((entry) => entry.chapterId === chapter.id)}
                   />
                 ))}
               </AnimatePresence>
@@ -432,9 +447,11 @@ interface ChapterRowProps {
   onArchive: () => void;
   /** Échec d'une action sur ce chapitre : il prend la place de la ligne de décompte. */
   status: FeedbackState | null;
+  /** Analyse ou traduction en cours sur ce chapitre. */
+  activity?: ScanActivity;
 }
 
-function ChapterRow({ chapter, first, last, onDrop, onMove, onRename, onDelete, onShare, onArchive, status }: ChapterRowProps) {
+function ChapterRow({ chapter, first, last, onDrop, onMove, onRename, onDelete, onShare, onArchive, status, activity }: ChapterRowProps) {
   const controls = useDragControls();
   const href = chapterHref(chapter.id);
   const label = chapterLabel(chapter);
@@ -464,47 +481,60 @@ function ChapterRow({ chapter, first, last, onDrop, onMove, onRename, onDelete, 
       transition={{ duration: 0.18 }}
       className="relative list-none overflow-hidden rounded-lg bg-background"
     >
-      <ObjectContextMenu entries={entries}>
-        <div className="group flex items-center gap-3 rounded-lg px-2 py-2.5 transition-colors hover:bg-muted/50 sm:gap-4">
-          <button
-            type="button"
-            onPointerDown={(event) => controls.start(event)}
-            aria-label={`Glisser pour déplacer ${label}`}
-            title="Glisser pour réordonner"
-            className="flex h-8 w-5 shrink-0 cursor-grab touch-none items-center justify-center rounded text-muted-foreground/60 hover:text-foreground active:cursor-grabbing"
-          >
-            <GripVertical className="h-4 w-4" />
-          </button>
-          <Link href={href} tabIndex={-1} aria-hidden className="relative block h-16 w-12 shrink-0 overflow-hidden rounded-md border bg-muted">
-            {chapter.cover ? (
-              // eslint-disable-next-line @next/next/no-img-element -- vignette servie par le module, avec la session
-              <img src={chapter.cover} alt="" loading="lazy" draggable={false} className="h-full w-full object-cover object-top" />
-            ) : (
-              <BookOpenText className="absolute inset-0 m-auto h-4 w-4 text-muted-foreground/50" />
-            )}
-          </Link>
-          <div className="min-w-0 flex-1">
-            <Link href={href} className="block truncate text-sm font-medium hover:underline">
-              {label}
-              {chapter.title && <span className="font-normal text-muted-foreground"> · {chapter.title}</span>}
+      <ActiveBeam active={Boolean(activity)}>
+        <ObjectContextMenu entries={entries}>
+          <div className="group flex items-center gap-3 rounded-lg px-2 py-2.5 transition-colors hover:bg-muted/50 sm:gap-4">
+            <button
+              type="button"
+              onPointerDown={(event) => controls.start(event)}
+              aria-label={`Glisser pour déplacer ${label}`}
+              title="Glisser pour réordonner"
+              className="flex h-8 w-5 shrink-0 cursor-grab touch-none items-center justify-center rounded text-muted-foreground/60 hover:text-foreground active:cursor-grabbing"
+            >
+              <GripVertical className="h-4 w-4" />
+            </button>
+            <Link href={href} tabIndex={-1} aria-hidden className="relative block h-16 w-12 shrink-0 overflow-hidden rounded-md border bg-muted">
+              {chapter.cover ? (
+                // eslint-disable-next-line @next/next/no-img-element -- vignette servie par le module, avec la session
+                <img src={chapter.cover} alt="" loading="lazy" draggable={false} className="h-full w-full object-cover object-top" />
+              ) : (
+                <BookOpenText className="absolute inset-0 m-auto h-4 w-4 text-muted-foreground/50" />
+              )}
             </Link>
-            {status ? (
-              <ActionStatus state={status} className="flex max-w-full" />
-            ) : (
-              <p className="truncate text-xs text-muted-foreground tabular-nums">
-                {countLabel(chapter.pageCount, "page", "pages")}
-                {chapter.visibility && chapter.visibility !== "private" && ` · ${visibilityLabel(chapter.visibility).toLowerCase()}`}
-                <span className="md:hidden"> · {summary}</span>
-              </p>
-            )}
+            <div className="min-w-0 flex-1">
+              <Link href={href} className="block truncate text-sm font-medium hover:underline">
+                {label}
+                {chapter.title && <span className="font-normal text-muted-foreground"> · {chapter.title}</span>}
+              </Link>
+              {status ? (
+                <ActionStatus state={status} className="flex max-w-full" />
+              ) : activity ? (
+                <>
+                  <p className="hidden truncate text-xs text-muted-foreground tabular-nums md:block">{countLabel(chapter.pageCount, "page", "pages")}</p>
+                  <ActivityLine activities={[activity]} className="md:hidden" />
+                </>
+              ) : (
+                <p className="truncate text-xs text-muted-foreground tabular-nums">
+                  {countLabel(chapter.pageCount, "page", "pages")}
+                  {chapter.visibility && chapter.visibility !== "private" && ` · ${visibilityLabel(chapter.visibility).toLowerCase()}`}
+                  <span className="md:hidden"> · {summary}</span>
+                </p>
+              )}
+            </div>
+            <div className="hidden w-56 shrink-0 flex-col gap-1.5 md:flex">
+              {activity ? (
+                <ActivityProgress activity={activity} label={label} />
+              ) : (
+                <>
+                  <Progress value={Math.round(progressRatio(chapter.progress, chapter.pageCount) * 100)} aria-label={`Avancement de ${label}`} className="h-1.5" />
+                  <p className="truncate text-xs text-muted-foreground tabular-nums">{summary}</p>
+                </>
+              )}
+            </div>
+            <ObjectMenuButton entries={entries} label={`Actions de ${label}`} />
           </div>
-          <div className="hidden w-56 shrink-0 flex-col gap-1.5 md:flex">
-            <Progress value={Math.round(progressRatio(chapter.progress, chapter.pageCount) * 100)} aria-label={`Avancement de ${label}`} className="h-1.5" />
-            <p className="truncate text-xs text-muted-foreground tabular-nums">{summary}</p>
-          </div>
-          <ObjectMenuButton entries={entries} label={`Actions de ${label}`} />
-        </div>
-      </ObjectContextMenu>
+        </ObjectContextMenu>
+      </ActiveBeam>
     </Reorder.Item>
   );
 }

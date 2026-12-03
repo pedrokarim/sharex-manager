@@ -14,8 +14,8 @@
  * Un seul traitement à la fois par chapitre.
  */
 
-import { useEffect, useState, useSyncExternalStore } from "react";
-import { announceJobsChanged, dismissJobRequest, stopJobRequest } from "@/lib/jobs/client";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { announceJobsChanged, dismissJobRequest, stopJobRequest, useActivity } from "@/lib/jobs/client";
 import type { JobRecord } from "@/lib/jobs/types";
 import { api } from "./client";
 import type { AnalysisProgress, AnalyzePagesResult } from "./analysis/contract";
@@ -25,6 +25,7 @@ import {
   createJob,
   failJob,
   finishAnalysis,
+  jobProgress,
   type ChapterJob,
   type ChapterJobKind,
 } from "./chapter-job-state";
@@ -37,9 +38,17 @@ const jobs = new Map<string, ChapterJob>();
 const controllers = new Map<string, AbortController>();
 const listeners = new Set<() => void>();
 
+/** Change à chaque modification : la liste lue par `useScanActivity` se recalcule alors. */
+let version = 0;
+
+function notify() {
+  version++;
+  for (const listener of listeners) listener();
+}
+
 function publish(job: ChapterJob) {
   jobs.set(job.chapterId, job);
-  for (const listener of listeners) listener();
+  notify();
 }
 
 function update(chapterId: string, change: (job: ChapterJob) => ChapterJob) {
@@ -65,17 +74,17 @@ export function anyChapterJobRunning(): boolean {
 export interface AnalysisRunner {
   (pageIds: string[], options: { replace?: boolean; onProgress?: (progress: AnalysisProgress) => void; signal?: AbortSignal }): Promise<AnalyzePagesResult>;
 }
-function begin(chapterId: string, kind: ChapterJobKind, pageIds: string[]): AbortController | null {
+function begin(chapterId: string, kind: ChapterJobKind, pageIds: string[], folderId?: string): AbortController | null {
   if (pageIds.length === 0 || jobs.get(chapterId)?.running) return null;
   const controller = new AbortController();
   controllers.set(chapterId, controller);
-  publish(createJob(chapterId, kind, pageIds));
+  publish({ ...createJob(chapterId, kind, pageIds), ...(folderId ? { folderId } : {}) });
   return controller;
 }
 
 /** Lance l'analyse d'une sélection de pages. Rend `false` si un traitement tourne déjà sur ce chapitre. */
-export function startAnalysisJob(chapterId: string, pageIds: string[], options: { replace?: boolean }, analyze: AnalysisRunner): boolean {
-  const controller = begin(chapterId, "analyze", pageIds);
+export function startAnalysisJob(chapterId: string, pageIds: string[], options: { replace?: boolean; folderId?: string }, analyze: AnalysisRunner): boolean {
+  const controller = begin(chapterId, "analyze", pageIds, options.folderId);
   if (!controller) return false;
   void analyze(pageIds, { replace: options.replace, signal: controller.signal, onProgress: (progress) => update(chapterId, (job) => applyAnalysisProgress(job, progress)) })
     .then((result) => update(chapterId, (job) => finishAnalysis(job, result)))
@@ -93,7 +102,7 @@ export async function startTranslationJob(chapterId: string, pageIds: string[], 
   await api.startChapterTranslation(chapterId, pageIds, options);
   // Une analyse finie laisse la place : la planche montre la traduction.
   jobs.delete(chapterId);
-  for (const listener of listeners) listener();
+  notify();
   announceJobsChanged();
 }
 
@@ -115,7 +124,7 @@ export function dismissChapterJob(chapterId: string, job?: ChapterJob | null) {
   if (local) {
     if (local.running) return;
     jobs.delete(chapterId);
-    for (const listener of listeners) listener();
+    notify();
     return;
   }
   if (job?.jobId && !job.running) void dismissJobRequest(job.jobId);
@@ -197,4 +206,46 @@ export function useChapterJob(chapterId: string): ChapterJob | null {
   const remote = useServerChapterJob(chapterId);
   if (local && (local.running || !remote?.running)) return local;
   return remote;
+}
+
+// ─── Ce qui tourne, vu de la bibliothèque et des dossiers ────────
+
+/** Un traitement en cours sur un chapitre, où qu'il tourne. */
+export interface ScanActivity {
+  chapterId: string;
+  folderId?: string;
+  kind: ChapterJobKind;
+  stopping: boolean;
+  /** Pages réglées et pages du traitement. */
+  settled: number;
+  total: number;
+  /** Tâche du serveur (`true`) ou analyse de cet onglet. */
+  onServer: boolean;
+}
+
+function activityOf(job: ChapterJob, onServer: boolean): ScanActivity {
+  const { settled, total } = jobProgress(job);
+  return { chapterId: job.chapterId, folderId: job.folderId, kind: job.kind, stopping: job.stopping, settled, total, onServer };
+}
+
+/**
+ * Les traitements en cours de Scan Studio : les traductions du serveur, lues
+ * par le suivi commun des tâches, et les analyses de cet onglet. Un chapitre
+ * n'apparaît qu'une fois ; ce qui tourne dans l'onglet passe avant.
+ */
+export function useScanActivity(): ScanActivity[] {
+  const localVersion = useSyncExternalStore(subscribeChapterJobs, () => version, () => 0);
+  const { jobs: remote } = useActivity();
+  return useMemo(() => {
+    const byChapter = new Map<string, ScanActivity>();
+    for (const record of remote) {
+      if (record.module !== "scan-studio" || record.state !== "running" || !record.data) continue;
+      const job = record.data as ChapterJob;
+      if (typeof job.chapterId === "string") byChapter.set(job.chapterId, activityOf(job, true));
+    }
+    for (const job of jobs.values()) if (job.running) byChapter.set(job.chapterId, activityOf(job, false));
+    return [...byChapter.values()];
+    // `localVersion` change à chaque modification de l'état de l'onglet.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [remote, localVersion]);
 }

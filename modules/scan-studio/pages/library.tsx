@@ -10,6 +10,8 @@ import { ActionStatus, useFeedback, type FeedbackState } from "@/components/feed
 import { Button } from "@/components/ui/button";
 import { DropZone } from "@/components/ui/drop-zone";
 import { Spinner } from "@/components/ui/spinner";
+import { ActiveBeam } from "@/components/motion/active-beam";
+import { ActivityLine } from "../components/library/activity-line";
 import { ChapterExportDialog, isZipFile, useChapterExportQueue } from "../components/library/chapter-export-dialog";
 import { GalleryImportDialog } from "../components/library/gallery-import-dialog";
 import { ConfirmDeleteDialog, NameDialog } from "../components/library/library-dialogs";
@@ -17,6 +19,7 @@ import { FOLDER_GRID, FolderGridSkeleton, LibraryNotice } from "../components/li
 import { useDialogTarget } from "../components/library/use-dialog-target";
 import { ObjectContextMenu, ObjectMenuButton, type MenuEntry } from "../components/library/object-menu";
 import { ModuleShell } from "../components/module-shell";
+import { useScanActivity, type ScanActivity } from "../lib/chapter-jobs";
 import { api } from "../lib/client";
 import { ENGINES_PATH, FONTS_PATH, LIBRARY_PATH, SOURCES_PATH, chapterHref, countLabel, errorMessage, folderHref } from "../lib/library-helpers";
 import type { FolderSummary } from "../lib/types";
@@ -40,6 +43,8 @@ export default function LibraryPage() {
   const cardFeedback = useFeedback();
   const [cardTarget, setCardTarget] = useState<string | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
+  // Ce qui tourne dans chaque dossier, montré sur sa carte.
+  const activity = useScanActivity();
 
   const refresh = useCallback(async () => {
     try {
@@ -185,6 +190,7 @@ export default function LibraryPage() {
                     <FolderCard
                       folder={folder}
                       status={cardTarget === folder.id ? cardFeedback.state : null}
+                      activities={activity.filter((entry) => entry.folderId === folder.id)}
                       onRename={() => naming.show({ mode: "rename", folder })}
                       onDelete={() => deleting.show(folder)}
                     />
@@ -245,12 +251,15 @@ export default function LibraryPage() {
 function FolderCard({
   folder,
   status,
+  activities,
   onRename,
   onDelete,
 }: {
   folder: FolderSummary;
   /** Échec d'une action sur ce dossier : il prend la place du décompte. */
   status: FeedbackState | null;
+  /** Traitements en cours sur ses chapitres. */
+  activities: ScanActivity[];
   onRename: () => void;
   onDelete: () => void;
 }) {
@@ -266,24 +275,26 @@ function FolderCard({
   return (
     <ObjectContextMenu entries={entries}>
       <div className="group flex flex-col gap-2">
-        <Link
-          href={href}
-          aria-label={`Ouvrir ${folder.name}`}
-          className="relative block aspect-[3/4] overflow-hidden rounded-xl border bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          {folder.cover ? (
-            // eslint-disable-next-line @next/next/no-img-element -- vignette servie par le module, avec la session
-            <img
-              src={folder.cover}
-              alt=""
-              loading="lazy"
-              draggable={false}
-              className="h-full w-full object-cover object-top transition-transform duration-300 group-hover:scale-[1.03]"
-            />
-          ) : (
-            <BookOpenText aria-hidden className="absolute inset-0 m-auto h-8 w-8 text-muted-foreground/50" />
-          )}
-        </Link>
+        <ActiveBeam active={activities.length > 0}>
+          <Link
+            href={href}
+            aria-label={`Ouvrir ${folder.name}`}
+            className="relative block aspect-[3/4] overflow-hidden rounded-xl border bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {folder.cover ? (
+              // eslint-disable-next-line @next/next/no-img-element -- vignette servie par le module, avec la session
+              <img
+                src={folder.cover}
+                alt=""
+                loading="lazy"
+                draggable={false}
+                className="h-full w-full object-cover object-top transition-transform duration-300 group-hover:scale-[1.03]"
+              />
+            ) : (
+              <BookOpenText aria-hidden className="absolute inset-0 m-auto h-8 w-8 text-muted-foreground/50" />
+            )}
+          </Link>
+        </ActiveBeam>
         <div className="flex items-start gap-1 px-0.5">
           <div className="min-w-0 flex-1">
             <Link href={href} className="block truncate text-sm font-medium hover:underline" title={folder.name}>
@@ -291,6 +302,8 @@ function FolderCard({
             </Link>
             {status ? (
               <ActionStatus state={status} className="flex max-w-full" />
+            ) : activities.length > 0 ? (
+              <ActivityLine activities={activities} />
             ) : (
               <p className="truncate text-xs text-muted-foreground tabular-nums">
                 {countLabel(folder.chapterCount, "chapitre", "chapitres")} · {countLabel(folder.pageCount, "page", "pages")}

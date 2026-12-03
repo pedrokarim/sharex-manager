@@ -34,6 +34,8 @@ export interface ChapterJob {
   untranslatable?: string[];
   /** Tâche du serveur qui porte ce traitement ; absente quand il tourne dans l'onglet. */
   jobId?: string;
+  /** Dossier du chapitre : la bibliothèque montre sur sa carte qu'un traitement tourne. */
+  folderId?: string;
 }
 
 // ─── Fonctions pures : ce que les tests exercent ─────────────────
