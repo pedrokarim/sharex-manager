@@ -37,6 +37,7 @@ import { readSavedPage, savePage, useReaderAudioSettings, useReaderSettings } fr
 import { AudioBar, AudioCaption, ZoneLayer } from "../components/reader/reader-audio";
 import { useReaderAudio, type ReadingEntry } from "../components/reader/use-reader-audio";
 import { CastDialog } from "../components/voice/cast-dialog";
+import { VoicesDialog } from "../components/voice/voices-dialog";
 import { api } from "../lib/client";
 import { LIBRARY_PATH, chapterHref, chapterLabel, countLabel, errorMessage, folderHref, readerHref } from "../lib/library-helpers";
 import { pagesToRender } from "../lib/page-export";
@@ -134,6 +135,7 @@ function Reader({ chapterId }: { chapterId: string }) {
   const { settings, update, reset } = useReaderSettings(view?.chapter.settings.format);
   const { audio: audioSettings, updateAudio } = useReaderAudioSettings();
   const [castOpen, setCastOpen] = useState(false);
+  const [voicesOpen, setVoicesOpen] = useState(false);
 
   const [pageIndex, setPageIndex] = useState(() => readSavedPage(chapterId));
   const [showEnd, setShowEnd] = useState(false);
@@ -970,7 +972,7 @@ function Reader({ chapterId }: { chapterId: string }) {
           {audio.open && audioSettings.captions && <AudioCaption audio={audio} />}
           {audio.open && chrome && (
             <div onPointerUp={releaseFocus}>
-              <AudioBar audio={audio} settings={audioSettings} onSettings={updateAudio} onToggle={() => audio.toggle(visible)} />
+              <AudioBar audio={audio} settings={audioSettings} onSettings={updateAudio} onToggle={() => audio.toggle(visible)} onGenerate={() => setVoicesOpen(true)} />
             </div>
           )}
           {chrome && (
@@ -1008,6 +1010,21 @@ function Reader({ chapterId }: { chapterId: string }) {
             audio={audioSettings}
             onAudioChange={updateAudio}
             onOpenCast={() => setCastOpen(true)}
+          />
+          <VoicesDialog
+            open={voicesOpen}
+            onOpenChange={(open) => {
+              setVoicesOpen(open);
+              if (!open) audio.followJob();
+            }}
+            chapterId={chapterId}
+            pages={pages}
+            folder={view.folder}
+            language={view.chapter.settings.targetLanguage}
+            onCastSaved={(cast) => {
+              setView((before) => before && { ...before, folder: { ...before.folder, cast } });
+              void audio.reload();
+            }}
           />
           <CastDialog
             open={castOpen}

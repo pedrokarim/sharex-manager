@@ -1,6 +1,8 @@
 "use client";
 
+import { Square } from "lucide-react";
 import { Orb } from "@/components/loading";
+import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { cn } from "@/lib/utils";
 import type { ScanActivity } from "../../lib/chapter-jobs";
@@ -22,7 +24,7 @@ export function activityCount(activity: ScanActivity): string {
  * Une ligne qui dit qu'un traitement tourne : l'orbe animée, ce qui tourne et
  * où il en est. Pour un dossier, plusieurs chapitres se résument en un compte.
  */
-export function ActivityLine({ activities, className }: { activities: ScanActivity[]; className?: string }) {
+export function ActivityLine({ activities, className, onStop }: { activities: ScanActivity[]; className?: string; onStop?: () => void }) {
   if (activities.length === 0) return null;
   const single = activities.length === 1 ? activities[0] : null;
   const text = single ? `${activityTitle(single)} · ${activityCount(single)}` : `${activities.length} traitements en cours`;
@@ -30,18 +32,32 @@ export function ActivityLine({ activities, className }: { activities: ScanActivi
     <p className={cn("flex min-w-0 items-center gap-1.5 text-xs text-primary", className)} role="status" title={text}>
       <Orb size="sm" state={single?.kind === "analyze" ? "solving" : "weaving"} className="shrink-0" />
       {/* Le reflet passe du texte plein à la couleur du thème : lisible, et visiblement vivant. */}
-      <span className="min-w-0 truncate font-medium tabular-nums shimmer [--shimmer-base:var(--foreground)] [--shimmer-highlight:var(--primary)]">{text}</span>
+      <span className="min-w-0 flex-1 truncate font-medium tabular-nums shimmer [--shimmer-base:var(--foreground)] [--shimmer-highlight:var(--primary)]">{text}</span>
+      {onStop && single && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="-my-1 h-6 shrink-0 gap-1 px-1.5 text-xs"
+          disabled={single.stopping}
+          onClick={onStop}
+          title="Arrête le traitement : ce qui est fait reste"
+        >
+          <Square className="h-2.5 w-2.5 fill-current" />
+          Arrêter
+        </Button>
+      )}
     </p>
   );
 }
 
 /** L'avancement d'un traitement, en barre et en texte, à la place de l'avancement du chapitre. */
-export function ActivityProgress({ activity, label }: { activity: ScanActivity; label: string }) {
+export function ActivityProgress({ activity, label, onStop }: { activity: ScanActivity; label: string; onStop?: () => void }) {
   const value = activity.total > 0 ? Math.round((activity.settled / activity.total) * 100) : 0;
   return (
     <>
       <Progress value={value} aria-label={`${activityTitle(activity)} sur ${label}`} className="h-1.5" />
-      <ActivityLine activities={[activity]} />
+      <ActivityLine activities={[activity]} onStop={onStop} />
     </>
   );
 }

@@ -162,10 +162,12 @@ function summarizeChapter(chapter: ScanChapter, pages = pagesOf(chapter), folder
   const progress: Record<PageStatus, number> = { imported: 0, analyzed: 0, translated: 0, reviewed: 0, exported: 0 };
   const zones = { total: 0, translated: 0 };
   let unanalyzed = 0;
+  let excluded = 0;
   let updatedAt = chapter.updatedAt;
   for (const page of pages) {
-    if (page.status in progress) progress[page.status]++;
-    if (!page.skipped) {
+    if (page.skipped) excluded++;
+    else {
+      if (page.status in progress) progress[page.status]++;
       const counted = zoneProgress(page.regions);
       zones.total += counted.total;
       zones.translated += counted.translated;
@@ -180,6 +182,7 @@ function summarizeChapter(chapter: ScanChapter, pages = pagesOf(chapter), folder
     number: chapter.number,
     title: chapter.title,
     pageCount: pages.length,
+    excluded,
     progress,
     zones,
     unanalyzed,

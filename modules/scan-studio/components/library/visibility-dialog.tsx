@@ -120,7 +120,7 @@ export function VisibilityDialog({ open, onOpenChange, title, description, value
                 <ShieldCheck aria-hidden className="mt-0.5 h-4 w-4 shrink-0" />
                 <span>
                   Seules les pages exportées sont montrées, dans leur version traduite : {countLabel(publishablePages ?? 0, "page", "pages")} pour
-                  l’instant. Les images d’origine, les zones, les textes lus et le glossaire ne sortent jamais. Les pages « laissées telles quelles » et
+                  l’instant. Les images d’origine, les zones, les textes lus et le glossaire ne sortent jamais. Les pages exclues et
                   celles qui ne sont pas exportées n’apparaissent pas. Repasser en privé coupe l’accès tout de suite et efface l’adresse.
                 </span>
               </p>

@@ -89,7 +89,7 @@ export const api = {
   importGalleryFiles: (chapterId: string, fileNames: string[]) => callModule<PageSummary[]>("importGalleryFiles", chapterId, fileNames),
   reorderPages: (chapterId: string, pageIds: string[]) => callModule<ScanChapter>("reorderPages", chapterId, pageIds),
   deletePage: (pageId: string) => callModule<{ deleted: boolean }>("deletePage", pageId),
-  /** Marque une page « à laisser telle quelle » (couverture, bannière), ou lève cette marque. */
+  /** Exclut une page (couverture, bannière, crédits) des traitements et des comptes, ou lève l'exclusion. */
   setPageSkipped: (pageId: string, skipped: boolean) => callModule<PageSummary>("setPageSkipped", pageId, skipped),
   getPage: (pageId: string) => callModule<PageView>("getPage", pageId),
   /**

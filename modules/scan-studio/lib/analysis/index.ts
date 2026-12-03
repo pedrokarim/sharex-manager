@@ -169,7 +169,7 @@ export const analyzePages: AnalyzePages = async (pageIds, options = {}) => {
       const view = await api.getPage(pageId);
       // Couverture, bannière, page de crédits : la page est à laisser telle quelle, on n'y touche pas.
       if (view.page.skipped) {
-        report({ pageId, step: "skipped", progress: 1, message: "Page à laisser telle quelle" });
+        report({ pageId, step: "skipped", progress: 1, message: "Page exclue" });
         continue;
       }
       const settings = view.chapter.settings;

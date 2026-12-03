@@ -59,6 +59,7 @@ import { Progress } from "@/components/ui/progress";
 import { Spinner } from "@/components/ui/spinner";
 import { ActiveBeam } from "@/components/motion/active-beam";
 import { AnalyzeDialog } from "../components/library/analyze-dialog";
+import { ExcludeSuggestion } from "../components/library/exclude-suggestion";
 import { JOB_NAMES, dismissChapterJob, jobProgress, stopChapterJob, useChapterJob, type ChapterJob, type ChapterJobKind, type PageJob } from "../lib/chapter-jobs";
 import { buildChapterArchive, describeArchive, renderStalePages, saveBlob } from "../components/library/archive-export";
 import { TranslationText } from "../components/library/translation-progress";
@@ -82,6 +83,7 @@ import {
   LIBRARY_PATH,
   MAX_IMAGE_BYTES,
   pageTranslation,
+  pagesLabel,
   chapterLabel,
   chunkList,
   countLabel,
@@ -175,6 +177,7 @@ function ChapterBoard({ chapterId }: { chapterId: string }) {
   const tileFeedback = useFeedback();
   const [tileTarget, setTileTarget] = useState<string | null>(null);
   const skipFeedback = useFeedback();
+  const excludeFeedback = useFeedback();
   const tellTile = (pageId: string, message: string) => {
     setTileTarget(pageId);
     tileFeedback.error(message);
@@ -413,7 +416,7 @@ function ChapterBoard({ chapterId }: { chapterId: string }) {
     skipFeedback.clear();
     try {
       for (const id of ids) await api.setPageSkipped(id, true);
-      // Les vignettes passent à « Laissée telle quelle » et la barre se referme : c'est le retour.
+      // Les vignettes passent à « Exclue » et la barre se referme : c'est le retour.
       dismissChapterJob(chapterId, job);
       await refresh();
     } catch (error) {
@@ -421,6 +424,17 @@ function ChapterBoard({ chapterId }: { chapterId: string }) {
     }
   };
   const pageIds = pages.map((page) => page.id);
+
+  // Les vignettes passent à « Exclue » et le message disparaît : c'est le retour.
+  const excludePages = async (ids: string[]) => {
+    excludeFeedback.clear();
+    try {
+      for (const id of ids) await api.setPageSkipped(id, true);
+      await refresh();
+    } catch (error) {
+      excludeFeedback.error(errorMessage(error, "Les pages n’ont pas pu être exclues. Réessayez."));
+    }
+  };
 
   /** `movedId` : la page déplacée, sur laquelle s'affiche un échec. */
   const applyOrder = async (ids: string[], movedId: string) => {
@@ -449,7 +463,7 @@ function ChapterBoard({ chapterId }: { chapterId: string }) {
     movePage(String(active.id), pageIds.indexOf(String(over.id)));
   };
 
-  // La vignette change (« Laissée telle quelle », ou elle disparaît) : c'est le retour ; un échec s'affiche sur elle.
+  // La vignette change (« Exclue », ou elle disparaît) : c'est le retour ; un échec s'affiche sur elle.
   const skipPage = async (page: PageSummary, skipped: boolean) => {
     tileFeedback.clear();
     try {
@@ -744,8 +758,9 @@ function ChapterBoard({ chapterId }: { chapterId: string }) {
                 </motion.div>
               )}
             </AnimatePresence>
+            {!job?.running && <ExcludeSuggestion pages={pages} onExclude={(ids) => void excludePages(ids)} status={excludeFeedback.state} />}
             <p className="text-sm text-muted-foreground tabular-nums">
-              {countLabel(pages.length, "page", "pages")} · {settingsSummary(view.chapter.settings)}
+              {pagesLabel(pages.length, pages.filter((page) => page.skipped).length)} · {settingsSummary(view.chapter.settings)}
               {pages.length > 1 && " · glissez une vignette pour changer l’ordre"}
             </p>
             <DndContext
@@ -933,7 +948,7 @@ interface ChapterJobBarProps {
   onDismiss: () => void;
   /** Écarte les pages que l'analyse dit sans texte à traduire. */
   onSkip: (pageIds: string[]) => void;
-  /** Échec de « Les laisser telles quelles », affiché à côté du bouton. */
+  /** Échec de « Les exclure », affiché à côté du bouton. */
   skipStatus: FeedbackState | null;
 }
 
@@ -993,7 +1008,7 @@ function ChapterJobBar({ job, pageNumbers, onStop, onDismiss, onSkip, skipStatus
             </p>
             <Button type="button" size="sm" variant="outline" className="gap-2" onClick={() => onSkip(candidates)}>
               <ImageOff className="h-4 w-4" />
-              {candidates.length === 1 ? "La laisser telle quelle" : "Les laisser telles quelles"}
+              {candidates.length === 1 ? "L’exclure" : "Les exclure"}
             </Button>
             <ActionStatus state={skipStatus} />
           </div>
@@ -1016,7 +1031,7 @@ interface PageTileProps {
   /** Déplace la page à la place donnée (à partir de zéro). */
   onMove: (to: number) => void;
   onDelete: () => void;
-  /** Marque la page « à laisser telle quelle », ou lève cette marque. */
+  /** Exclut la page (couverture, crédits), ou lève l'exclusion. */
   onSkip: (skipped: boolean) => void;
   /** Échec d'une action sur cette page (déplacer, régler, supprimer) : il prend la place de la ligne d'état. */
   status: FeedbackState | null;
@@ -1031,8 +1046,8 @@ function PageTile({ page, index, total, sorting, job, jobKind, onOpen, onMove, o
     { key: "open", label: "Ouvrir dans l’atelier", icon: PenLine, href: editorHref(page.id) },
     ...(page.exportUrl ? [{ key: "export", label: "Voir l’export", icon: FileImage, href: page.exportUrl, newTab: true }] : []),
     page.skipped
-      ? { key: "unskip", label: "Remettre à traduire", icon: Languages, onSelect: () => onSkip(false), separatorBefore: true }
-      : { key: "skip", label: "Laisser telle quelle", icon: ImageOff, onSelect: () => onSkip(true), separatorBefore: true },
+      ? { key: "unskip", label: "Ne plus exclure", icon: Languages, onSelect: () => onSkip(false), separatorBefore: true }
+      : { key: "skip", label: "Exclure (couverture, crédits)", icon: ImageOff, onSelect: () => onSkip(true), separatorBefore: true },
     { key: "first", label: "Placer au début", icon: ChevronsLeft, onSelect: () => onMove(0), disabled: index === 0, separatorBefore: true },
     { key: "earlier", label: "Reculer d’une place", icon: ChevronLeft, onSelect: () => onMove(index - 1), disabled: index === 0 },
     { key: "later", label: "Avancer d’une place", icon: ChevronRight, onSelect: () => onMove(index + 1), disabled: index === total - 1 },

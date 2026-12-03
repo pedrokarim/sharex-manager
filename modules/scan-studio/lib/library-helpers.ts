@@ -196,6 +196,22 @@ export function errorMessage(error: unknown, fallback: string): string {
 }
 
 /** « 1 page », « 3 pages » : en français, zéro et un sont au singulier. */
+/** « 1 et 53 », « 2, 3 et 9 ». */
+export function numberList(numbers: number[]): string {
+  return numbers.length < 2 ? numbers.join("") : `${numbers.slice(0, -1).join(", ")} et ${numbers[numbers.length - 1]}`;
+}
+
+/** Pages jamais analysées, avec leur numéro dans le chapitre (les pages exclues n'en sont pas). */
+export function awaitingPageNumbers(pages: Pick<PageSummary, "id" | "skipped" | "status" | "regionCount">[]): { id: string; number: number }[] {
+  return pages.flatMap((page, index) => (!page.skipped && page.status === "imported" && page.regionCount === 0 ? [{ id: page.id, number: index + 1 }] : []));
+}
+
+/** « 53 pages, dont 2 exclues » : les pages exclues restent dans le chapitre, à part. */
+export function pagesLabel(pageCount: number, excluded = 0): string {
+  const pages = countLabel(pageCount, "page", "pages");
+  return excluded > 0 ? `${pages}, dont ${countLabel(excluded, "exclue", "exclues")}` : pages;
+}
+
 export function countLabel(count: number, singular: string, plural: string): string {
   return `${count} ${count < 2 ? singular : plural}`;
 }
@@ -307,7 +323,7 @@ export function chapterTranslation(chapter: Pick<ChapterSummary, "zones" | "unan
 
 /** Avancement d'une page : ses zones traduites sur ses zones à traduire. */
 export function pageTranslation(page: Pick<PageSummary, "zones" | "skipped" | "status" | "regionCount">): TranslationState {
-  if (page.skipped) return { tone: "idle", text: "Laissée telle quelle", ratio: 0 };
+  if (page.skipped) return { tone: "idle", text: "Exclue, sort telle quelle", short: "Exclue", ratio: 0 };
   if (page.status === "imported" && page.regionCount === 0) return { tone: "pending", text: "À analyser", ratio: 0 };
   if (page.zones.total === 0) return { tone: "done", text: "Aucun texte à traduire", short: "Sans texte", ratio: 1 };
   return {

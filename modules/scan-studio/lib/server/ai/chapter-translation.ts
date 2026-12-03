@@ -240,7 +240,7 @@ async function runTranslation(request: ChapterTranslationRequest, context: JobCo
       continue;
     }
     if (page.skipped) {
-      setPage(context, pageId, { state: "skipped", detail: "Laissée telle quelle" });
+      setPage(context, pageId, { state: "skipped", detail: "Exclue" });
       continue;
     }
     const items = collectTexts(page, { retranslate: request.retranslate });

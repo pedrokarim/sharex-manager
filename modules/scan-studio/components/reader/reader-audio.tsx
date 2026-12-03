@@ -1,6 +1,6 @@
 "use client";
 
-import { AudioLines, Pause, Play, SkipBack, SkipForward, X } from "lucide-react";
+import { AudioLines, Pause, Play, SkipBack, SkipForward, Square, X } from "lucide-react";
 import { Spinner } from "@/components/ui/spinner";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -22,11 +22,14 @@ export function AudioBar({
   settings,
   onSettings,
   onToggle,
+  onGenerate,
 }: {
   audio: ReaderAudio;
   settings: ReaderAudioSettings;
   onSettings: (patch: Partial<ReaderAudioSettings>) => void;
   onToggle: () => void;
+  /** Ouvre la fenêtre « Voix » : les pages, le coût, puis la confirmation. */
+  onGenerate: () => void;
 }) {
   const { state, reading, current, voiceJob, missing } = audio;
   const playing = state.status === "playing";
@@ -62,30 +65,45 @@ export function AudioBar({
         </Button>
       </div>
 
-      <p className={cn("min-w-0 flex-1 truncate text-sm tabular-nums", audio.loadError && !reading && "text-destructive")} title={position}>
+      <p className={cn("order-last min-w-0 basis-full truncate text-sm tabular-nums sm:order-none sm:flex-1 sm:basis-auto", audio.loadError && !reading && "text-destructive")} title={position}>
         {position}
         {state.source === "browser" && <span className="text-muted-foreground"> · voix du navigateur</span>}
         {state.error && <span className="text-destructive"> · {state.error}</span>}
       </p>
 
-      {missing > 0 &&
-        (voiceJob.state === "running" ? (
-          <span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
-            <Spinner className="size-3.5" />
-            Voix : page {Math.min(voiceJob.total, voiceJob.settled + 1)} sur {voiceJob.total}
-          </span>
-        ) : (
+      <span className="flex-1 sm:hidden" />
+      {voiceJob.state === "running" ? (
+        <span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
+          <Spinner className="size-3.5" />
+            <span className="hidden min-[440px]:inline">Voix : page</span> {Math.min(voiceJob.total, voiceJob.settled + 1)} sur {voiceJob.total}
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-7 gap-1.5 text-xs"
+            disabled={voiceJob.stopping || !voiceJob.jobId}
+            onClick={audio.stopGeneration}
+            title="Arrête la génération : les voix déjà faites restent"
+          >
+            <Square className="h-3 w-3 fill-current" />
+            {voiceJob.stopping ? "Arrêt…" : "Arrêter"}
+          </Button>
+        </span>
+      ) : (
+        missing > 0 && (
           <Button
             variant="outline"
             size="sm"
             className="h-7 shrink-0 gap-1.5 text-xs"
-            onClick={() => void audio.generate()}
-            title={voiceJob.state === "error" ? voiceJob.message : "Génère sur le serveur les voix qui manquent, avec les voix du dossier"}
+            onClick={onGenerate}
+            title={voiceJob.state === "error" ? voiceJob.message : `${missing} ${missing < 2 ? "voix manquante" : "voix manquantes"} : les générer sur le serveur, avec les voix du dossier`}
+            aria-label={`Générer ${missing < 2 ? "la voix manquante" : `les ${missing} voix manquantes`}`}
           >
             <AudioLines className="h-3.5 w-3.5" />
-            {missing} {missing < 2 ? "voix manquante" : "voix manquantes"}
+            {missing}
+            <span className="hidden min-[440px]:inline">{missing < 2 ? "voix manquante" : "voix manquantes"}</span>
           </Button>
-        ))}
+        )
+      )}
 
       <Select value={String(settings.rate)} onValueChange={(value) => onSettings({ rate: Number(value) })}>
         <SelectTrigger size="sm" className="h-7 w-[4.5rem] shrink-0 text-xs tabular-nums" aria-label="Vitesse de lecture" title="Vitesse de lecture">

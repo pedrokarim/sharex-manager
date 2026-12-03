@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AnimatePresence, MotionConfig, motion } from "framer-motion";
-import { BookOpenText, Cpu, Download, FileArchive, FolderOpen, FolderPlus, Pencil, RefreshCw, Trash2, Type } from "lucide-react";
+import { BookOpenText, Cpu, Download, FileArchive, FolderOpen, FolderPlus, Pencil, RefreshCw, Square, Trash2, Type } from "lucide-react";
 import { toast } from "sonner";
 import { ActionStatus, useFeedback, type FeedbackState } from "@/components/feedback";
 import { Button } from "@/components/ui/button";
@@ -19,7 +19,7 @@ import { FOLDER_GRID, FolderGridSkeleton, LibraryNotice } from "../components/li
 import { useDialogTarget } from "../components/library/use-dialog-target";
 import { ObjectContextMenu, ObjectMenuButton, type MenuEntry } from "../components/library/object-menu";
 import { ModuleShell } from "../components/module-shell";
-import { useScanActivity, type ScanActivity } from "../lib/chapter-jobs";
+import { stopActivity, useScanActivity, type ScanActivity } from "../lib/chapter-jobs";
 import { api } from "../lib/client";
 import { ENGINES_PATH, FONTS_PATH, LIBRARY_PATH, SOURCES_PATH, chapterHref, countLabel, errorMessage, folderHref } from "../lib/library-helpers";
 import type { FolderSummary } from "../lib/types";
@@ -269,6 +269,17 @@ function FolderCard({
   const entries: MenuEntry[] = [
     { key: "open", label: "Ouvrir", icon: FolderOpen, href },
     { key: "rename", label: "Renommer", icon: Pencil, onSelect: onRename },
+    ...(activities.length > 0
+      ? [
+          {
+            key: "stop",
+            label: activities.length === 1 ? "Arrêter le traitement en cours" : `Arrêter les ${activities.length} traitements en cours`,
+            icon: Square,
+            onSelect: () => activities.forEach(stopActivity),
+            disabled: activities.every((entry) => entry.stopping),
+          },
+        ]
+      : []),
     { key: "delete", label: "Supprimer", icon: Trash2, onSelect: onDelete, destructive: true, separatorBefore: true },
   ];
 

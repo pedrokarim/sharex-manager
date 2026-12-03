@@ -22,6 +22,7 @@ import {
   RefreshCw,
   ScanText,
   Settings2,
+  Square,
   Trash2,
   ImageDown,
 } from "lucide-react";
@@ -30,7 +31,7 @@ import { ActionStatus, useFeedback, type FeedbackState } from "@/components/feed
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { ActiveBeam } from "@/components/motion/active-beam";
-import { ActivityLine, ActivityProgress } from "../components/library/activity-line";
+import { ActivityLine, ActivityProgress, activityTitle } from "../components/library/activity-line";
 import { TranslationProgress, TranslationText } from "../components/library/translation-progress";
 import { buildChapterArchive, describeArchive, saveBlob } from "../components/library/archive-export";
 import { FolderBatchDialog, type FolderBatchAction } from "../components/library/folder-batch-dialog";
@@ -43,7 +44,7 @@ import { useDialogTarget } from "../components/library/use-dialog-target";
 import { VisibilityDialog } from "../components/library/visibility-dialog";
 import { ModuleShell } from "../components/module-shell";
 import { analysisBlocker, analyzePages } from "../lib/analysis";
-import { useScanActivity, type ScanActivity } from "../lib/chapter-jobs";
+import { stopActivity, useScanActivity, type ScanActivity } from "../lib/chapter-jobs";
 import { api } from "../lib/client";
 import {
   LIBRARY_PATH,
@@ -51,6 +52,7 @@ import {
   chapterLabel,
   readerHref,
   countLabel,
+  pagesLabel,
   errorMessage,
   moveItem,
   orderByIds,
@@ -464,6 +466,7 @@ function ChapterRow({ chapter, first, last, onDrop, onMove, onRename, onDelete, 
     { key: "open", label: "Ouvrir", icon: BookOpenText, href },
     { key: "read", label: "Lire", icon: BookOpen, href: readerHref(chapter.id) },
     { key: "rename", label: "Renommer", icon: Pencil, onSelect: onRename },
+    ...(activity ? [{ key: "stop", label: activity.stopping ? "Arrêt demandé" : `Arrêter : ${activityTitle(activity).toLowerCase()}`, icon: Square, onSelect: () => stopActivity(activity), disabled: activity.stopping }] : []),
     { key: "share", label: "Visibilité…", icon: Eye, onSelect: onShare, separatorBefore: true },
     { key: "archive", label: "Exporter en .cbz", icon: FileArchive, onSelect: onArchive, disabled: chapter.pageCount === 0 },
     { key: "up", label: "Monter", icon: ArrowUp, onSelect: () => onMove(-1), disabled: first, separatorBefore: true },
@@ -513,13 +516,13 @@ function ChapterRow({ chapter, first, last, onDrop, onMove, onRename, onDelete, 
                 <ActionStatus state={status} className="flex max-w-full" />
               ) : activity ? (
                 <>
-                  <p className="hidden truncate text-xs text-muted-foreground tabular-nums md:block">{countLabel(chapter.pageCount, "page", "pages")}</p>
-                  <ActivityLine activities={[activity]} className="md:hidden" />
+                  <p className="hidden truncate text-xs text-muted-foreground tabular-nums md:block">{pagesLabel(chapter.pageCount, chapter.excluded)}</p>
+                  <ActivityLine activities={[activity]} className="md:hidden" onStop={() => stopActivity(activity)} />
                 </>
               ) : (
                 <>
                   <p className="truncate text-xs text-muted-foreground tabular-nums">
-                    {countLabel(chapter.pageCount, "page", "pages")}
+                    {pagesLabel(chapter.pageCount, chapter.excluded)}
                     {chapter.visibility && chapter.visibility !== "private" && ` · ${visibilityLabel(chapter.visibility).toLowerCase()}`}
                   </p>
                   <TranslationText state={translation} className="md:hidden" />
@@ -528,7 +531,7 @@ function ChapterRow({ chapter, first, last, onDrop, onMove, onRename, onDelete, 
             </div>
             <div className="hidden w-56 shrink-0 flex-col gap-1.5 md:flex">
               {activity ? (
-                <ActivityProgress activity={activity} label={label} />
+                <ActivityProgress activity={activity} label={label} onStop={() => stopActivity(activity)} />
               ) : (
                 <TranslationProgress state={translation} label={label} />
               )}

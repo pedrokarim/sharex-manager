@@ -313,7 +313,7 @@ export function FolderBatchDialog({ action, onClose, chapters, analyze, analysis
         {phase === "confirm" && queue.length > 0 && shown === "render" && (
           <p className="text-sm leading-6 text-muted-foreground">
             Chaque page traduite est rendue comme le fait le bouton « Exporter » de l’atelier, et remplace son rendu précédent. Les pages sans zone,
-            sans traduction ou « laissées telles quelles » ne sont pas touchées. Tout se passe dans cet onglet : rien ne part vers un service.
+            sans traduction ou exclues ne sont pas touchées. Tout se passe dans cet onglet : rien ne part vers un service.
           </p>
         )}
 
@@ -321,7 +321,7 @@ export function FolderBatchDialog({ action, onClose, chapters, analyze, analysis
           <p className="text-sm leading-6 text-muted-foreground">
             Une archive <span className="font-medium text-foreground">.cbz</span> par chapitre, proposée au téléchargement dès qu’elle est prête :{" "}
             {countLabel(exportable, "chapitre a", "chapitres ont")} des pages exportées. Chaque archive range les pages exportées dans l’ordre de lecture,
-            et telles quelles les pages « laissées telles quelles ». Votre navigateur peut demander d’autoriser plusieurs téléchargements.
+            et telles quelles les pages exclues. Votre navigateur peut demander d’autoriser plusieurs téléchargements.
           </p>
         )}
 

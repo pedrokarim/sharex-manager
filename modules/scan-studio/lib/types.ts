@@ -312,11 +312,13 @@ export interface ChapterSummary {
   number: string;
   title?: string;
   pageCount: number;
-  /** Nombre de pages par état. */
+  /** Pages exclues (couverture, crédits) : comprises dans `pageCount`, absentes de tous les autres comptes. */
+  excluded: number;
+  /** Nombre de pages par état, pages exclues à part. */
   progress: Record<PageStatus, number>;
   /** Zones à traduire de tout le chapitre, et combien le sont : c'est l'avancement affiché. */
   zones: ZoneProgress;
-  /** Pages jamais analysées (ni zone ni analyse), hors pages laissées telles quelles. */
+  /** Pages jamais analysées (ni zone ni analyse), hors pages exclues. */
   unanalyzed: number;
   cover?: string;
   /** Absente : privé. */

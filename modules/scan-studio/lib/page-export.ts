@@ -161,7 +161,7 @@ export function describeChapterExport(result: ChapterExportResult): string {
   const parts = [count(result.exported, "page rendue", "pages rendues")];
   if (result.untranslated > 0) parts.push(count(result.untranslated, "sans traduction", "sans traduction"));
   if (result.withoutRegion > 0) parts.push(count(result.withoutRegion, "sans zone", "sans zone"));
-  if (result.setAside > 0) parts.push(count(result.setAside, "laissée telle quelle", "laissées telles quelles"));
+  if (result.setAside > 0) parts.push(count(result.setAside, "exclue", "exclues"));
   if (result.failed > 0) parts.push(`${count(result.failed, "en échec", "en échec")}${result.firstError ? ` (${result.firstError})` : ""}`);
   return parts.join(", ");
 }

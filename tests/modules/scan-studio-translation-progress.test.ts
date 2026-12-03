@@ -45,7 +45,7 @@ describe("avancement compté en zones", () => {
     expect(pageTranslation({ ...base, zones: { total: 12, translated: 12 } })).toMatchObject({ tone: "done" });
     expect(pageTranslation({ ...base, zones: { total: 1, translated: 1 } })).toMatchObject({ text: "1 sur 1 zone traduite" });
     expect(pageTranslation({ ...base, regionCount: 0, status: "imported", zones: { total: 0, translated: 0 } })).toMatchObject({ tone: "pending", text: "À analyser" });
-    expect(pageTranslation({ ...base, skipped: true, zones: { total: 3, translated: 0 } })).toMatchObject({ tone: "idle", text: "Laissée telle quelle" });
+    expect(pageTranslation({ ...base, skipped: true, zones: { total: 3, translated: 0 } })).toMatchObject({ tone: "idle", text: "Exclue, sort telle quelle", short: "Exclue" });
   });
 });
 

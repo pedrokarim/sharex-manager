@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { announceJobsChanged } from "@/lib/jobs/client";
+import { stopJobRequest } from "@/lib/jobs/client";
 import { api } from "../../lib/client";
 import { chapterJobOf, jobProgress } from "../../lib/chapter-jobs";
 import { errorMessage } from "../../lib/library-helpers";
@@ -15,7 +15,10 @@ export interface ReadingEntry {
   zone: ReadingZone;
 }
 
-export type VoiceJobState = { state: "idle" } | { state: "running"; settled: number; total: number } | { state: "error"; message: string };
+export type VoiceJobState =
+  | { state: "idle" }
+  | { state: "running"; jobId?: string; stopping: boolean; settled: number; total: number }
+  | { state: "error"; message: string };
 
 /**
  * La lecture à voix haute de la visionneuse : la file des bulles du chapitre,
@@ -158,7 +161,7 @@ export function useReaderAudio({
         setVoiceJob((before) => {
           // Une page de plus a ses voix : la file les reprend.
           if (before.state !== "running" || before.settled !== settled) void load();
-          return { state: "running", settled, total };
+          return { state: "running", jobId: job.jobId, stopping: job.stopping === true, settled, total };
         });
         jobTimer.current = window.setTimeout(() => void watchJob(), 2000);
         return;
@@ -173,19 +176,20 @@ export function useReaderAudio({
     if (jobTimer.current !== null) window.clearTimeout(jobTimer.current);
   }, []);
 
-  const generate = useCallback(async () => {
-    try {
-      await api.startChapterVoices(
-        chapterId,
-        pages.filter((page) => !page.skipped).map((page) => page.id),
-      );
-      announceJobsChanged();
-      setVoiceJob({ state: "running", settled: 0, total: pages.length });
-      void watchJob();
-    } catch (error) {
-      setVoiceJob({ state: "error", message: errorMessage(error, "La génération des voix n’a pas pu être lancée.") });
-    }
-  }, [chapterId, pages, watchJob]);
+  /** La fenêtre « Voix » vient de se fermer : une génération a peut-être démarré, on la suit d'ici. */
+  const followJob = useCallback(() => {
+    if (jobTimer.current !== null) window.clearTimeout(jobTimer.current);
+    void watchJob();
+  }, [watchJob]);
+
+  /** Arrête la génération en cours : les voix déjà faites restent. */
+  const stopGeneration = useCallback(() => {
+    if (voiceJob.state !== "running" || !voiceJob.jobId || voiceJob.stopping) return;
+    setVoiceJob({ ...voiceJob, stopping: true });
+    void stopJobRequest(voiceJob.jobId).then(followJob, (error: unknown) =>
+      setVoiceJob({ state: "error", message: errorMessage(error, "La génération n’a pas pu être arrêtée. Réessayez.") }),
+    );
+  }, [voiceJob, followJob]);
 
   // À l'ouverture de la lecture : une génération déjà en cours sur le serveur se suit d'ici.
   useEffect(() => {
@@ -210,7 +214,8 @@ export function useReaderAudio({
     stop: () => player.stop(),
     jump: (index: number) => player.jump(index),
     voiceJob,
-    generate,
+    followJob,
+    stopGeneration,
     missing: reading ? reading.zones - reading.voiced : 0,
   };
 }

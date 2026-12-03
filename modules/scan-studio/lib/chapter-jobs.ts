@@ -231,11 +231,20 @@ export interface ScanActivity {
   total: number;
   /** Tâche du serveur (`true`) ou analyse de cet onglet. */
   onServer: boolean;
+  /** Identifiant de la tâche du serveur, pour l'arrêter. */
+  jobId?: string;
 }
 
-function activityOf(job: ChapterJob, onServer: boolean): ScanActivity {
+function activityOf(job: ChapterJob, onServer: boolean, jobId?: string): ScanActivity {
   const { settled, total } = jobProgress(job);
-  return { chapterId: job.chapterId, folderId: job.folderId, kind: job.kind, stopping: job.stopping, settled, total, onServer };
+  return { chapterId: job.chapterId, folderId: job.folderId, kind: job.kind, stopping: job.stopping, settled, total, onServer, ...(jobId ? { jobId } : {}) };
+}
+
+/** Arrête un traitement vu dans la bibliothèque : celui de l'onglet ou celui du serveur. Ce qui est fait reste. */
+export function stopActivity(activity: ScanActivity) {
+  if (activity.stopping) return;
+  if (!activity.onServer) stopChapterJob(activity.chapterId);
+  else if (activity.jobId) void stopJobRequest(activity.jobId);
 }
 
 /**
@@ -251,7 +260,7 @@ export function useScanActivity(): ScanActivity[] {
     for (const record of remote) {
       if (record.module !== "scan-studio" || record.state !== "running" || !record.data) continue;
       const job = record.data as ChapterJob;
-      if (typeof job.chapterId === "string") byChapter.set(job.chapterId, activityOf(job, true));
+      if (typeof job.chapterId === "string") byChapter.set(job.chapterId, activityOf({ ...job, stopping: job.stopping || record.stopping === true }, true, record.id));
     }
     for (const job of jobs.values()) if (job.running) byChapter.set(job.chapterId, activityOf(job, false));
     return [...byChapter.values()];
