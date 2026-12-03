@@ -1,11 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { defaultReaderSettings, parseReaderSettings, type ReaderSettings } from "../../lib/reader";
+import { DEFAULT_AUDIO_SETTINGS, defaultReaderSettings, parseAudioSettings, parseReaderSettings, type ReaderAudioSettings, type ReaderSettings } from "../../lib/reader";
 import type { ReadingFormat } from "../../lib/types";
 
 const SETTINGS_KEY = "scan-studio:reader";
 const PAGE_KEY = "scan-studio:reader-page";
+const AUDIO_KEY = "scan-studio:reader-audio";
 
 function readJson(key: string): unknown {
   try {
@@ -62,4 +63,22 @@ export function savePage(chapterId: string, pageIndex: number) {
   } catch {
     // Stockage plein ou refusé : la lecture reprendra au début, rien de plus.
   }
+}
+
+/** Réglages de la lecture à voix haute, les mêmes pour tous les formats. */
+export function useReaderAudioSettings() {
+  const [audio, setAudio] = useState<ReaderAudioSettings>(DEFAULT_AUDIO_SETTINGS);
+  useEffect(() => setAudio(parseAudioSettings(readJson(AUDIO_KEY))), []);
+  const updateAudio = useCallback((patch: Partial<ReaderAudioSettings>) => {
+    setAudio((current) => {
+      const next = { ...current, ...patch };
+      try {
+        window.localStorage.setItem(AUDIO_KEY, JSON.stringify(next));
+      } catch {
+        // Stockage refusé : le réglage vaut pour cette visite seulement.
+      }
+      return next;
+    });
+  }, []);
+  return { audio, updateAudio };
 }

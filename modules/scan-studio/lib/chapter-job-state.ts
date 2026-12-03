@@ -1,13 +1,17 @@
 /**
- * État d’un traitement de chapitre (analyse ou traduction d’une sélection de
- * pages) : des fonctions pures, partagées par la page du chapitre et par les
+ * État d’un traitement de chapitre (analyse, traduction ou voix d’une
+ * sélection de pages) : des fonctions pures, partagées par la page du chapitre et par les
  * traitements qui tournent sur le serveur.
  */
 
 import type { AnalysisProgress, AnalyzePagesResult } from "./analysis/contract";
 import type { ChapterTranslationResult, TranslateProgress } from "./translate-pages";
+import type { ChapterVoicesResult } from "./server/voices";
 
-export type ChapterJobKind = "analyze" | "translate";
+export type ChapterJobKind = "analyze" | "translate" | "voice";
+
+/** Nom d'un traitement, en tête de phrase : « Analyse en cours ». */
+export const JOB_NAMES: Record<ChapterJobKind, string> = { analyze: "Analyse", translate: "Traduction", voice: "Génération des voix" };
 /** Où en est une page du traitement. */
 export type PageJobState = "queued" | "running" | "done" | "skipped" | "error";
 
@@ -117,8 +121,23 @@ export function finishTranslation(job: ChapterJob, result: ChapterTranslationRes
   return settle(job, { summary: `${head} : ${parts.join(", ")}.`, ...(halted ? { failure: result.stopReason ?? "Aucun moteur de traduction ne répond." } : {}) });
 }
 
+export function finishVoices(job: ChapterJob, result: ChapterVoicesResult): ChapterJob {
+  const left = countStates(job).queued + countStates(job).running;
+  const parts = [result.made === 0 ? "aucune voix à faire" : `${count(result.made, "voix posée", "voix posées")} sur ${count(result.voicedPages, "page", "pages")}`];
+  if (result.fromCache > 0) parts.push(`${result.fromCache} déjà ${result.fromCache < 2 ? "rangée" : "rangées"}`);
+  if (result.failedZones > 0) parts.push(count(result.failedZones, "zone sans voix", "zones sans voix"));
+  if ((job.stopping || result.halted) && left > 0) parts.push(count(left, "page non lue", "pages non lues"));
+  const head = result.halted ? "Voix interrompues" : job.stopping ? "Voix arrêtées" : "Voix terminées";
+  return settle(job, { summary: `${head} : ${parts.join(", ")}.`, ...(result.halted ? { failure: result.halted } : {}) });
+}
+
+/** Ce qu'une tâche interrompue laisse lire. */
+export function interruptedSummary(kind: ChapterJobKind): string {
+  return kind === "analyze" ? "L’analyse s’est interrompue." : kind === "voice" ? "La génération des voix s’est interrompue." : "La traduction s’est interrompue.";
+}
+
 export function failJob(job: ChapterJob, message: string): ChapterJob {
-  return settle(job, { summary: job.kind === "analyze" ? "L’analyse s’est interrompue." : "La traduction s’est interrompue.", failure: message });
+  return settle(job, { summary: interruptedSummary(job.kind), failure: message });
 }
 
 export function countStates(job: ChapterJob): Record<PageJobState, number> {

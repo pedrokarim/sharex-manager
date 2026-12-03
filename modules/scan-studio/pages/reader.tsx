@@ -9,6 +9,7 @@ import {
   Download,
   Eye,
   FileStack,
+  Headphones,
   Keyboard,
   LayoutGrid,
   Maximize,
@@ -32,7 +33,10 @@ import { buildChapterArchive, describeArchive, renderStalePages, saveBlob } from
 import { LibraryNotice } from "../components/library/library-states";
 import { ReaderPagesSheet, ReaderShortcutsDialog } from "../components/reader/reader-dialogs";
 import { ReaderSettingsSheet } from "../components/reader/reader-settings-sheet";
-import { readSavedPage, savePage, useReaderSettings } from "../components/reader/use-reader-settings";
+import { readSavedPage, savePage, useReaderAudioSettings, useReaderSettings } from "../components/reader/use-reader-settings";
+import { AudioBar, AudioCaption, ZoneLayer } from "../components/reader/reader-audio";
+import { useReaderAudio, type ReadingEntry } from "../components/reader/use-reader-audio";
+import { CastDialog } from "../components/voice/cast-dialog";
 import { api } from "../lib/client";
 import { LIBRARY_PATH, chapterHref, chapterLabel, countLabel, errorMessage, folderHref, readerHref } from "../lib/library-helpers";
 import { pagesToRender } from "../lib/page-export";
@@ -46,13 +50,14 @@ import {
   spreadIndexOf,
   spreadSizes,
   stepZoom,
+  zoneRect,
   type ReaderAction,
   type ReaderFit,
   type ReaderLayout,
   type ReaderSettings,
   type ReaderVersion,
 } from "../lib/reader";
-import { isId, type ChapterSummary, type ChapterView, type PageSummary } from "../lib/types";
+import { isId, type ChapterSummary, type ChapterView, type PageSummary, type ReadingZone } from "../lib/types";
 
 type RenderState =
   | { state: "idle" }
@@ -78,6 +83,13 @@ const LAYOUT_NAMES: Record<ReaderLayout, string> = { single: "page simple", doub
 function pageImage(page: PageSummary, version: ReaderVersion): string {
   return version === "translated" && !page.skipped && page.exportUrl ? page.exportUrl : page.imageUrl;
 }
+
+/** L'image montrée est le rendu traduit : la bulle lue se repère par la boîte de son texte traduit. */
+function showsRender(page: PageSummary, version: ReaderVersion): boolean {
+  return Boolean(page.exportUrl) && pageImage(page, version) === page.exportUrl;
+}
+
+const NO_ZONES: ReadingZone[] = [];
 
 /** Une touche frappée dans un champ, un menu ou une fenêtre ouverte ne regarde pas la visionneuse. */
 function keyBelongsElsewhere(event: KeyboardEvent): boolean {
@@ -120,6 +132,8 @@ function Reader({ chapterId }: { chapterId: string }) {
   const [render, setRender] = useState<RenderState>({ state: "idle" });
   const [archive, setArchive] = useState<ArchiveState>({ state: "idle" });
   const { settings, update, reset } = useReaderSettings(view?.chapter.settings.format);
+  const { audio: audioSettings, updateAudio } = useReaderAudioSettings();
+  const [castOpen, setCastOpen] = useState(false);
 
   const [pageIndex, setPageIndex] = useState(() => readSavedPage(chapterId));
   const [showEnd, setShowEnd] = useState(false);
@@ -134,7 +148,7 @@ function Reader({ chapterId }: { chapterId: string }) {
 
   const root = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
-  const pageRefs = useRef<(HTMLImageElement | null)[]>([]);
+  const pageRefs = useRef<(HTMLElement | null)[]>([]);
   const endRef = useRef<HTMLDivElement>(null);
   const renderController = useRef<AbortController | null>(null);
   const archiveController = useRef<AbortController | null>(null);
@@ -171,6 +185,23 @@ function Reader({ chapterId }: { chapterId: string }) {
   const current = Math.min(pageIndex, Math.max(last, 0));
   const spreadAt = spreadIndexOf(spreads, current);
   const visible = useMemo(() => (paged ? (spreads[spreadAt] ?? []) : [current]), [paged, spreads, spreadAt, current]);
+
+  // ---- Lecture à voix haute ----
+
+  /** Une bulle commence : la visionneuse l'amène à l'écran. Rend `false` pour arrêter la lecture. */
+  const entryHandler = useRef<(entry: ReadingEntry) => boolean>(() => true);
+  /** La page vient d'être tournée par la lecture, pas par le lecteur. */
+  const turnedByAudio = useRef(false);
+  const [follow, setFollow] = useState<{ entry: ReadingEntry; at: number } | null>(null);
+  const audio = useReaderAudio({
+    chapterId,
+    pages,
+    settings: audioSettings,
+    title: view ? `${view.folder.name} · ${chapterLabel(view.chapter)}` : "Lecture",
+    onEntry: (entry) => entryHandler.current(entry),
+  });
+  const zonesByPage = useMemo(() => new Map((audio.reading?.pages ?? []).map((page) => [page.pageId, page.zones])), [audio.reading]);
+  const currentZoneId = audio.state.status === "idle" ? null : audio.state.key;
 
   const at = chapters.findIndex((chapter) => chapter.id === chapterId);
   const previousChapter = at > 0 ? chapters[at - 1] : undefined;
@@ -346,6 +377,60 @@ function Reader({ chapterId }: { chapterId: string }) {
     [layout, turn]
   );
 
+  entryHandler.current = (entry) => {
+    const offscreen = !visible.includes(entry.pageIndex) || (paged && showEnd);
+    if (offscreen) {
+      if (!audioSettings.autoTurn) {
+        flash("Fin des pages affichées");
+        return false;
+      }
+      if (paged) {
+        turnedByAudio.current = true;
+        setShowEnd(false);
+        enterFrom.current = "top";
+        setPageIndex(entry.pageIndex);
+      }
+    }
+    setFollow({ entry, at: Date.now() });
+    return true;
+  };
+
+  // La bulle lue reste à l'écran : on fait défiler jusqu'à elle si elle en sort.
+  useEffect(() => {
+    if (!follow) return;
+    const frameId = window.requestAnimationFrame(() => {
+      const box = scroller.current;
+      const holder = pageRefs.current[follow.entry.pageIndex];
+      const page = pages[follow.entry.pageIndex];
+      if (!box || !holder || !page) return;
+      const scale = holder.clientWidth / page.width;
+      const rect = zoneRect(follow.entry.zone, showsRender(page, version), scale);
+      const boxRect = box.getBoundingClientRect();
+      const holderRect = holder.getBoundingClientRect();
+      const top = holderRect.top - boxRect.top + box.scrollTop + rect.top;
+      const left = holderRect.left - boxRect.left + box.scrollLeft + rect.left;
+      const margin = 24;
+      const next: ScrollToOptions = { behavior: "smooth" };
+      if (top < box.scrollTop + margin || top + rect.height > box.scrollTop + box.clientHeight - margin) next.top = Math.max(0, top - box.clientHeight * 0.3);
+      if (left < box.scrollLeft + margin || left + rect.width > box.scrollLeft + box.clientWidth - margin) next.left = Math.max(0, left - box.clientWidth * 0.3);
+      if (next.top !== undefined || next.left !== undefined) box.scrollTo(next);
+    });
+    return () => window.cancelAnimationFrame(frameId);
+  }, [follow, pages, version, spreadAt]);
+
+  // Le lecteur tourne la page pendant la lecture : elle reprend à la première bulle des pages affichées.
+  useEffect(() => {
+    if (!paged || audio.state.status !== "playing" || !audio.current) return;
+    if (turnedByAudio.current) {
+      turnedByAudio.current = false;
+      return;
+    }
+    if (showEnd || visible.includes(audio.current.pageIndex)) return;
+    const index = audio.entries.findIndex((entry) => visible.includes(entry.pageIndex));
+    if (index >= 0) audio.jump(index);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- seulement quand la vue change
+  }, [spreadAt]);
+
   // Page par page : chaque nouvelle vue s'ouvre en haut (ou en bas après un retour), du côté où la lecture commence.
   useLayoutEffect(() => {
     const box = scroller.current;
@@ -478,6 +563,14 @@ function Reader({ chapterId }: { chapterId: string }) {
         case "help":
           setHelpOpen(true);
           return true;
+        case "audio":
+          audio.toggle(visible);
+          return true;
+        case "bubble":
+          if (audio.state.status === "idle") return false;
+          if (action.step > 0) audio.next();
+          else audio.previous();
+          return true;
         case "escape":
           if (immersive && !document.fullscreenElement) {
             setImmersive(false);
@@ -490,7 +583,7 @@ function Reader({ chapterId }: { chapterId: string }) {
           return false;
       }
     },
-    [settings, turn, goToPage, spreads, last, advance, goChapter, update, flash, toggleImmersive, immersive, chrome]
+    [settings, turn, goToPage, spreads, last, advance, goChapter, update, flash, toggleImmersive, immersive, chrome, audio, visible]
   );
 
   const runActionRef = useRef(runAction);
@@ -701,6 +794,16 @@ function Reader({ chapterId }: { chapterId: string }) {
                     <ZoomIn className="h-4 w-4" />
                   </Button>
                 </div>
+                <Button
+                  variant={audio.open ? "secondary" : "ghost"}
+                  size="icon-sm"
+                  aria-pressed={audio.open}
+                  onClick={() => (audio.open ? audio.close() : audio.toggle(visible))}
+                  aria-label={audio.open ? "Fermer la lecture à voix haute" : "Lecture à voix haute"}
+                  title={audio.open ? "Fermer la lecture à voix haute" : "Lecture à voix haute (L)"}
+                >
+                  <Headphones className="h-4 w-4" />
+                </Button>
                 <Button variant="ghost" size="icon-sm" onClick={() => setPagesOpen(true)} aria-label="Toutes les pages" title="Toutes les pages (G)">
                   <LayoutGrid className="h-4 w-4" />
                 </Button>
@@ -764,16 +867,35 @@ function Reader({ chapterId }: { chapterId: string }) {
                   ) : (
                     <div className={cn("m-auto flex", rtl && "flex-row-reverse")}>
                       {visible.map((index, slot) => (
-                        // eslint-disable-next-line @next/next/no-img-element -- pages servies par le module, avec la session
-                        <img
+                        <div
                           key={pages[index].id}
-                          src={pageImage(pages[index], version)}
-                          alt={`Page ${index + 1}`}
-                          draggable={false}
-                          decoding="async"
+                          ref={(node) => {
+                            pageRefs.current[index] = node;
+                          }}
+                          className="relative shrink-0"
                           style={{ width: sizes[slot]?.width, height: sizes[slot]?.height }}
-                          className="max-w-none select-none bg-muted/10 object-contain"
-                        />
+                        >
+                          {/* eslint-disable-next-line @next/next/no-img-element -- pages servies par le module, avec la session */}
+                          <img
+                            src={pageImage(pages[index], version)}
+                            alt={`Page ${index + 1}`}
+                            draggable={false}
+                            decoding="async"
+                            style={{ width: sizes[slot]?.width, height: sizes[slot]?.height }}
+                            className="max-w-none select-none bg-muted/10 object-contain"
+                          />
+                          {audio.open && (
+                            <ZoneLayer
+                              zones={zonesByPage.get(pages[index].id) ?? NO_ZONES}
+                              translated={showsRender(pages[index], version)}
+                              scale={(sizes[slot]?.width ?? 0) / pages[index].width}
+                              currentId={currentZoneId}
+                              highlight={audioSettings.highlight}
+                              interactive
+                              onPick={audio.playZone}
+                            />
+                          )}
+                        </div>
                       ))}
                     </div>
                   )}
@@ -783,20 +905,36 @@ function Reader({ chapterId }: { chapterId: string }) {
                   {pages.map((page, index) => {
                     const [size] = spreadSizes([page], frame, settings.fit, settings.zoom);
                     return (
-                      // eslint-disable-next-line @next/next/no-img-element -- pages servies par le module, avec la session
-                      <img
+                      <div
                         key={page.id}
                         ref={(node) => {
                           pageRefs.current[index] = node;
                         }}
-                        src={pageImage(page, version)}
-                        alt={`Page ${index + 1}`}
-                        loading={Math.abs(index - current) < 3 ? "eager" : "lazy"}
-                        decoding="async"
-                        draggable={false}
+                        className="relative shrink-0"
                         style={{ width: size.width, height: size.height }}
-                        className="max-w-none select-none bg-muted/10"
-                      />
+                      >
+                        {/* eslint-disable-next-line @next/next/no-img-element -- pages servies par le module, avec la session */}
+                        <img
+                          src={pageImage(page, version)}
+                          alt={`Page ${index + 1}`}
+                          loading={Math.abs(index - current) < 3 ? "eager" : "lazy"}
+                          decoding="async"
+                          draggable={false}
+                          style={{ width: size.width, height: size.height }}
+                          className="max-w-none select-none bg-muted/10"
+                        />
+                        {audio.open && (
+                          <ZoneLayer
+                            zones={zonesByPage.get(page.id) ?? NO_ZONES}
+                            translated={showsRender(page, version)}
+                            scale={size.width / page.width}
+                            currentId={currentZoneId}
+                            highlight={audioSettings.highlight}
+                            interactive
+                            onPick={audio.playZone}
+                          />
+                        )}
+                      </div>
                     );
                   })}
                   <div className="px-4 py-10">{endCard}</div>
@@ -829,6 +967,12 @@ function Reader({ chapterId }: { chapterId: string }) {
             )}
           </div>
 
+          {audio.open && audioSettings.captions && <AudioCaption audio={audio} />}
+          {audio.open && chrome && (
+            <div onPointerUp={releaseFocus}>
+              <AudioBar audio={audio} settings={audioSettings} onSettings={updateAudio} onToggle={() => audio.toggle(visible)} />
+            </div>
+          )}
           {chrome && (
             <div className="flex min-w-0 items-center gap-3 border-t bg-background px-3 py-2" onPointerUp={releaseFocus}>
               <span className="shrink-0 text-sm tabular-nums">
@@ -861,6 +1005,21 @@ function Reader({ chapterId }: { chapterId: string }) {
             format={view.chapter.settings.format}
             onChange={update}
             onReset={reset}
+            audio={audioSettings}
+            onAudioChange={updateAudio}
+            onOpenCast={() => setCastOpen(true)}
+          />
+          <CastDialog
+            open={castOpen}
+            onOpenChange={setCastOpen}
+            folderId={view.folder.id}
+            cast={view.folder.cast}
+            language={view.chapter.settings.targetLanguage}
+            onSaved={(cast) => {
+              setView((before) => before && { ...before, folder: { ...before.folder, cast } });
+              // Les voix qui ne correspondent plus à la distribution sont à refaire : la file le dit.
+              void audio.reload();
+            }}
           />
           <ReaderPagesSheet
             open={pagesOpen}

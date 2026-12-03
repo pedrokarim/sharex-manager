@@ -29,6 +29,7 @@ import {
   type TextStyle,
   type TranslationStatus,
 } from "./types";
+import { sanitizeRegionVoice } from "./voice";
 
 /** Plafonds d'une page. Au-delà, c'est une erreur ou une attaque, pas un lettrage. */
 export const PAGE_LIMITS = {
@@ -277,6 +278,8 @@ function sanitizeRegion(value: unknown, size: PageSize, where: string): ScanRegi
 
   const text = asObject(input.text, where, "bloc de texte");
   const ai = input.ai === undefined || input.ai === null ? [] : sanitizeAiTraces(input.ai, where);
+  // Une voix abîmée est oubliée, pas refusée : elle se refait à la prochaine génération.
+  const voice = sanitizeRegionVoice(input.voice);
   return {
     id: input.id,
     kind: asChoice<RegionKind>(input.kind, REGION_KINDS, where, "type de zone"),
@@ -292,6 +295,8 @@ function sanitizeRegion(value: unknown, size: PageSize, where: string): ScanRegi
       ...(text.maxSize === undefined || text.maxSize === null ? {} : { maxSize: asNumber(text.maxSize, 4, 600, where, "taille maximale du texte") }),
     },
     ...(ai.length > 0 ? { ai } : {}),
+    ...(isId(input.speaker) ? { speaker: input.speaker } : {}),
+    ...(voice ? { voice } : {}),
   };
 }
 

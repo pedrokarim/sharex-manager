@@ -15,7 +15,7 @@
 
 import type { GallerySourceImport, GallerySourcePage, GallerySourceQuery, ModuleHooks } from "@/types/modules";
 import type { CatalogSectionCollection, CatalogSectionItem, CatalogSectionListing, CatalogSectionMedia } from "@/types/modules";
-import type { ChapterSharing, ChapterVisibility, DetectorChoice, DetectorStatus, DetectorVariantId } from "./lib/types";
+import { REGION_KINDS, type ChapterSharing, type ChapterVisibility, type DetectorChoice, type DetectorStatus, type DetectorVariantId, type VoiceCast } from "./lib/types";
 import * as ai from "./lib/server/ai";
 import * as fonts from "./lib/server/fonts";
 import * as gallery from "./lib/server/gallery";
@@ -25,6 +25,7 @@ import * as sources from "./lib/server/sources";
 import { importUploadedChapterExport } from "./lib/server/sources/chapter-export";
 import * as translation from "./lib/server/translation";
 import * as chapterTranslation from "./lib/server/ai/chapter-translation";
+import * as voices from "./lib/server/voices";
 import { findJob } from "@/lib/jobs/server";
 import * as detector from "./lib/server/detector";
 import { ensureDirs } from "./lib/store";
@@ -80,7 +81,7 @@ export async function createFolder(input: { name: string }): Promise<ScanFolder>
 
 export async function updateFolder(
   folderId: string,
-  patch: { name?: string; defaults?: ChapterSettings; glossary?: GlossaryEntry[]; defaultVisibility?: ChapterVisibility }
+  patch: { name?: string; defaults?: ChapterSettings; glossary?: GlossaryEntry[]; defaultVisibility?: ChapterVisibility; cast?: VoiceCast | null }
 ): Promise<ScanFolder> {
   return library.updateFolder(folderId, patch);
 }
@@ -231,11 +232,11 @@ export async function translateTexts(
  * connectée : la tâche continue sans l'onglet et se suit depuis n'importe
  * quelle fenêtre. Rend la tâche, déjà lancée ou nouvelle.
  */
-export async function startChapterTranslation(chapterId: string, pageIds: string[], options?: { retranslate?: boolean }) {
+export async function startChapterTranslation(chapterId: string, pageIds: string[], options?: { retranslate?: boolean; thenVoices?: boolean }) {
   if (typeof chapterId !== "string" || !Array.isArray(pageIds) || pageIds.some((id) => typeof id !== "string") || pageIds.length > 2000) {
     throw new Error("Sélection de pages invalide.");
   }
-  return chapterTranslation.startChapterTranslation({ chapterId, pageIds, retranslate: options?.retranslate === true });
+  return chapterTranslation.startChapterTranslation({ chapterId, pageIds, retranslate: options?.retranslate === true, thenVoices: options?.thenVoices === true });
 }
 
 /**
@@ -260,6 +261,54 @@ export async function planChapterTranslation(chapterId: string, pageIds: string[
 export async function getChapterTranslationJob(chapterId: string) {
   if (typeof chapterId !== "string") throw new Error("Chapitre invalide.");
   return findJob(chapterTranslation.MODULE, chapterTranslation.TRANSLATION_KIND, chapterId);
+}
+
+/**
+ * Le traitement du chapitre sur le serveur, traduction ou voix : celui qui
+ * tourne, sinon le dernier fini ; `null` s'il n'y en a aucun.
+ */
+export async function getChapterServerJob(chapterId: string) {
+  if (typeof chapterId !== "string") throw new Error("Chapitre invalide.");
+  const found = [findJob(chapterTranslation.MODULE, chapterTranslation.TRANSLATION_KIND, chapterId), findJob(voices.MODULE, voices.VOICES_KIND, chapterId)].filter(
+    (job): job is NonNullable<typeof job> => job !== null,
+  );
+  const running = found.find((job) => job.state === "running");
+  if (running) return running;
+  return found.sort((a, b) => (b.finishedAt ?? b.updatedAt) - (a.finishedAt ?? a.updatedAt))[0] ?? null;
+}
+
+// ─── Voix de synthèse ────────────────────────────────────────────
+
+function pageSelection(chapterId: unknown, pageIds: unknown): { chapterId: string; pageIds: string[] } {
+  if (typeof chapterId !== "string" || !Array.isArray(pageIds) || pageIds.some((id) => typeof id !== "string") || pageIds.length > 2000) {
+    throw new Error("Sélection de pages invalide.");
+  }
+  return { chapterId, pageIds: pageIds as string[] };
+}
+
+/** Ce que la génération des voix ferait : zones, voix déjà prêtes, caractères à envoyer. Rien ne part. */
+export async function planChapterVoices(chapterId: string, pageIds: string[], options?: { redo?: boolean }) {
+  return voices.planChapterVoices({ ...pageSelection(chapterId, pageIds), redo: options?.redo === true });
+}
+
+/** Génère les voix d'une sélection de pages, sur le serveur : la tâche continue sans l'onglet. */
+export async function startChapterVoices(chapterId: string, pageIds: string[], options?: { redo?: boolean }) {
+  return voices.startChapterVoices({ ...pageSelection(chapterId, pageIds), redo: options?.redo === true });
+}
+
+/** Voix d'une zone ouverte dans l'atelier, sans rien enregistrer : l'atelier la pose dans la zone. */
+export async function speakZone(chapterId: string, input: { text: string; kind: string; speaker?: string; fresh?: boolean; pageId?: string; regionId?: string }) {
+  if (typeof chapterId !== "string" || !input || typeof input.text !== "string") throw new Error("Zone invalide.");
+  const kind = REGION_KINDS.find((entry) => entry === input.kind);
+  if (!kind) throw new Error("Type de zone inconnu.");
+  const id = (value: unknown) => (typeof value === "string" ? value : undefined);
+  return voices.speakZone({ chapterId, text: input.text.slice(0, 5000), kind, speaker: id(input.speaker), fresh: input.fresh === true, pageId: id(input.pageId), regionId: id(input.regionId) });
+}
+
+/** Les zones de chaque page à lire à voix haute, avec leur voix quand elle est prête. */
+export async function getChapterReading(chapterId: string) {
+  if (typeof chapterId !== "string") throw new Error("Chapitre invalide.");
+  return voices.chapterReading(chapterId);
 }
 
 /** Ce qu'un lot coûterait, sans rien envoyer. */

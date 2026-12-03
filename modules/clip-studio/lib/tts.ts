@@ -26,7 +26,7 @@ import {
   type CloudProvider,
   type SourceAvailability,
 } from "./cloud-tts";
-import { toPcmWav } from "@/lib/media/ffmpeg";
+import { toPcmWav, toVoiceMp3 } from "@/lib/media/ffmpeg";
 import { cleanSpeed } from "./voice-settings";
 
 import { childEnv } from "@/lib/child-env";
@@ -443,6 +443,65 @@ async function runSynthesis(input: SpeakInput): Promise<SpeechResult> {
   const file = `voice-${Date.now()}-${Math.random().toString(36).slice(2, 7)}.wav`;
   await runPiper(voice, text, speed, tone, path.join(ASSETS_DIR, file));
   return registerSpeech(file, voice.label, `Voix ${voice.label} : ${voice.credit}, ${voice.license}`, { text, voice: voice.id, speed, tone });
+}
+
+// ─── Voix écrite ailleurs ────────────────────────────────────────
+
+export interface SpeechFile {
+  durationMs: number;
+  words: TimedWord[];
+}
+
+/**
+ * Lit un texte et écrit le son en MP3 à l'endroit donné, sans le ranger parmi
+ * les médias du module : pour un autre module qui garde ses voix lui-même
+ * (lecture à voix haute de Scan Studio). Mêmes voix, même file d'attente de
+ * Piper, même minutage des mots que `synthesize`.
+ */
+export async function synthesizeToFile(input: SpeakInput & { feature?: string }, output: string): Promise<SpeechFile> {
+  const text = cleanText(input.text);
+  const voiceId = String(input.voice ?? DEFAULT_VOICE);
+  const speed = cleanSpeed(input.speed);
+  const cloud = parseCloudVoice(voiceId);
+  if (cloud && !isCloudVoiceUsable(voiceId)) throw new Error("Cette source de voix n'est pas configurée sur ce serveur.");
+  if (!cloud && !VOICES.some((voice) => voice.id === voiceId)) throw new Error("Voix inconnue.");
+  fs.mkdirSync(path.dirname(output), { recursive: true });
+  const stem = `${output}.${process.pid}.${Math.random().toString(36).slice(2, 8)}`;
+  const wav = `${stem}.wav`;
+  const temporaries = [wav];
+  try {
+    let words: TimedWord[] = [];
+    let encoded: string | null = null;
+    if (cloud) {
+      const result = await synthesizeCloud(voiceId, text, speed, input.feature ?? "Lecture à voix haute");
+      const raw = `${stem}.source.${result.extension}`;
+      temporaries.push(raw);
+      fs.writeFileSync(raw, result.audio);
+      await toPcmWav(raw, wav);
+      words = result.words ?? [];
+      // Un MP3 du fournisseur se garde tel quel : pas de seconde compression.
+      if (result.extension === "mp3") encoded = raw;
+    } else {
+      const tone = isPiperTone(input.tone) ? input.tone : DEFAULT_TONE;
+      await inPiperQueue(() => runPiper(findVoice(voiceId), text, speed, tone, wav));
+    }
+    const durationMs = wavDurationMs(wav);
+    if (!words.length) {
+      try {
+        words = alignWords(wav, text);
+      } catch {
+        // Sans minutage, la voix se lit quand même : seul le surlignage des mots manque.
+      }
+    }
+    const mp3 = `${stem}.mp3`;
+    if (encoded) fs.copyFileSync(encoded, mp3);
+    else await toVoiceMp3(wav, mp3);
+    temporaries.push(mp3);
+    fs.renameSync(mp3, output);
+    return { durationMs, words };
+  } finally {
+    for (const file of temporaries) fs.rmSync(file, { force: true });
+  }
 }
 
 // ─── Relire avec une autre voix ──────────────────────────────────

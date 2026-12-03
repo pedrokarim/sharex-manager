@@ -38,6 +38,7 @@ export function TranslateDialog({ open, onOpenChange, chapterId, pages }: Transl
   const candidates = useMemo(() => pages.map((page, index) => ({ page, number: index + 1 })).filter((entry) => !entry.page.skipped), [pages]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [retranslate, setRetranslate] = useState(false);
+  const [thenVoices, setThenVoices] = useState(false);
   const [plan, setPlan] = useState<ChapterTranslationPlan | null>(null);
   const [planning, setPlanning] = useState(false);
   const [planError, setPlanError] = useState<string | null>(null);
@@ -102,7 +103,7 @@ export function TranslateDialog({ open, onOpenChange, chapterId, pages }: Transl
     if (!plan || plan.zones === 0 || starting) return;
     setStarting(true);
     try {
-      await startTranslationJob(chapterId, selectedIds, { retranslate });
+      await startTranslationJob(chapterId, selectedIds, { retranslate, thenVoices });
       // La planche montre aussitôt où en est chaque page : pas d'autre message au lancement.
       onOpenChange(false);
     } catch (error) {
@@ -196,6 +197,16 @@ export function TranslateDialog({ open, onOpenChange, chapterId, pages }: Transl
               </span>
             </Label>
             <Switch id="scan-studio-retranslate" checked={retranslate} onCheckedChange={setRetranslate} />
+          </div>
+
+          <div className="flex items-start justify-between gap-4">
+            <Label htmlFor="scan-studio-then-voices" className="flex flex-col items-start gap-0.5 font-normal">
+              <span className="font-medium">Générer les voix ensuite</span>
+              <span className="text-xs leading-snug text-muted-foreground">
+                Une fois la traduction finie, chaque bulle traduite reçoit sa voix de synthèse, avec les voix du dossier. Rien ne part si la traduction est arrêtée.
+              </span>
+            </Label>
+            <Switch id="scan-studio-then-voices" checked={thenVoices} onCheckedChange={setThenVoices} />
           </div>
         </div>
 

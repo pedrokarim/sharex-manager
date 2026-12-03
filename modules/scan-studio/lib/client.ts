@@ -11,6 +11,7 @@ import { uploadFile } from "@/modules/clip-studio/lib/client";
 import type { JobRecord } from "@/lib/jobs/types";
 import type { ChapterJob } from "./chapter-job-state";
 import type { ChapterTranslationPlan } from "./server/ai/chapter-translation";
+import type { ChapterVoicesPlan } from "./server/voices";
 import type {
   ChapterExportReport,
   ChapterSettings,
@@ -39,6 +40,7 @@ import type {
   DetectorVariantId,
 } from "./types";
 import type { ChapterSharing, ChapterVisibility } from "./types";
+import type { ChapterReading, RegionKind, RegionVoice, VoiceCast } from "./types";
 import type { AiCatalogue, AiPageVersion, AiReadingProposal, AiSettingsPatch, AiTranslationProposal, CustomFont, FontUsage } from "./types";
 import { MODULE_NAME } from "./types";
 
@@ -66,7 +68,7 @@ export const api = {
   createFolder: (input: { name: string }) => callModule<ScanFolder>("createFolder", input),
   updateFolder: (
     folderId: string,
-    patch: { name?: string; defaults?: ChapterSettings; glossary?: GlossaryEntry[]; defaultVisibility?: ChapterVisibility }
+    patch: { name?: string; defaults?: ChapterSettings; glossary?: GlossaryEntry[]; defaultVisibility?: ChapterVisibility; cast?: VoiceCast | null }
   ) => callModule<ScanFolder>("updateFolder", folderId, patch),
   deleteFolder: (folderId: string) => callModule<{ deleted: boolean }>("deleteFolder", folderId),
 
@@ -120,7 +122,7 @@ export const api = {
   /** Ce qu'un lot coûterait, sans rien envoyer. */
   estimateTranslation: (chapterId: string, texts: string[]) => callModule<TranslationEstimate>("estimateTranslation", chapterId, texts),
   /** Lance la traduction d'une sélection de pages sur le serveur, par l'IA connectée. */
-  startChapterTranslation: (chapterId: string, pageIds: string[], options?: { retranslate?: boolean }) =>
+  startChapterTranslation: (chapterId: string, pageIds: string[], options?: { retranslate?: boolean; thenVoices?: boolean }) =>
     callModule<JobRecord<ChapterJob>>("startChapterTranslation", chapterId, pageIds, options),
   /** Ce que la traduction ferait : zones, appels prévus, modèle. Rien ne part. */
   planChapterTranslation: (chapterId: string, pageIds: string[], options?: { retranslate?: boolean }) =>
@@ -129,6 +131,19 @@ export const api = {
     callModule<TranslationBatch & { model?: string }>("translateZones", chapterId, pageId, items),
   /** La dernière traduction du chapitre, en cours ou finie. */
   getChapterTranslationJob: (chapterId: string) => callModule<JobRecord<ChapterJob> | null>("getChapterTranslationJob", chapterId),
+  /** Le traitement du chapitre sur le serveur (traduction ou voix) : en cours, sinon le dernier fini. */
+  getChapterServerJob: (chapterId: string) => callModule<JobRecord<ChapterJob> | null>("getChapterServerJob", chapterId),
+
+  // Voix de synthèse
+  /** Ce que la génération des voix ferait. Rien ne part. */
+  planChapterVoices: (chapterId: string, pageIds: string[], options?: { redo?: boolean }) =>
+    callModule<ChapterVoicesPlan>("planChapterVoices", chapterId, pageIds, options),
+  startChapterVoices: (chapterId: string, pageIds: string[], options?: { redo?: boolean }) =>
+    callModule<JobRecord<ChapterJob>>("startChapterVoices", chapterId, pageIds, options),
+  /** Voix d'une zone de l'atelier, rien n'est enregistré. */
+  speakZone: (chapterId: string, input: { text: string; kind: RegionKind; speaker?: string; fresh?: boolean; pageId?: string; regionId?: string }) =>
+    callModule<{ voice: RegionVoice; url: string; cached: boolean }>("speakZone", chapterId, input),
+  getChapterReading: (chapterId: string) => callModule<ChapterReading>("getChapterReading", chapterId),
   /** État des moteurs : configuration, consommation, mise à l'écart. */
   getEngines: () => callModule<EngineCatalogue>("getEngines"),
   /** Réservé aux administrateurs. */

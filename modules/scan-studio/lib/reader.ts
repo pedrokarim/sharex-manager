@@ -164,7 +164,9 @@ export type ReaderAction =
   | { type: "pages" }
   | { type: "settings" }
   | { type: "help" }
-  | { type: "escape" };
+  | { type: "escape" }
+  | { type: "audio" }
+  | { type: "bubble"; step: 1 | -1 };
 
 /**
  * La touche pressée, traduite en action. Les flèches gauche et droite suivent
@@ -221,6 +223,12 @@ export function readerKeyAction(key: { key: string; code?: string; shiftKey?: bo
       return { type: "pages" };
     case "r":
       return { type: "settings" };
+    case "l":
+      return { type: "audio" };
+    case "n":
+      return { type: "bubble", step: 1 };
+    case "b":
+      return { type: "bubble", step: -1 };
   }
   return null;
 }
@@ -262,6 +270,14 @@ export function readerShortcuts(direction: ReadingDirection): ShortcutGroup[] {
       ],
     },
     {
+      title: "Lecture à voix haute",
+      items: [
+        { keys: [["L"]], label: "Lire, mettre en pause" },
+        { keys: [["N"]], label: "Bulle suivante" },
+        { keys: [["B"]], label: "Bulle précédente" },
+      ],
+    },
+    {
       title: "Fenêtres",
       items: [
         { keys: [["G"]], label: "Toutes les pages" },
@@ -270,4 +286,76 @@ export function readerShortcuts(direction: ReadingDirection): ShortcutGroup[] {
       ],
     },
   ];
+}
+
+// ─── Lecture à voix haute ────────────────────────────────────────
+
+/** Mise en avant de la bulle lue : un contour, ou le reste de la page assombri. */
+export type AudioHighlight = "outline" | "spotlight" | "none";
+
+export interface ReaderAudioSettings {
+  /** Vitesse de lecture du son, sans changer la hauteur de la voix. */
+  rate: number;
+  volume: number;
+  /** Silence entre deux bulles. */
+  gapMs: number;
+  /** La lecture tourne les pages ; sinon elle s'arrête à la fin des pages affichées. */
+  autoTurn: boolean;
+  highlight: AudioHighlight;
+  /** Le texte lu s'affiche sous la page, le mot prononcé en évidence. */
+  captions: boolean;
+  /** Une bulle sans voix enregistrée est lue par la voix du navigateur. */
+  browserVoice: boolean;
+}
+
+export const AUDIO_RATES = [0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2] as const;
+export const AUDIO_HIGHLIGHTS: AudioHighlight[] = ["outline", "spotlight", "none"];
+
+export const DEFAULT_AUDIO_SETTINGS: ReaderAudioSettings = {
+  rate: 1,
+  volume: 1,
+  gapMs: 400,
+  autoTurn: true,
+  highlight: "outline",
+  captions: true,
+  browserVoice: true,
+};
+
+/** Réglages de la lecture à voix haute relus du navigateur : une valeur abîmée reprend sa valeur par défaut. */
+export function parseAudioSettings(raw: unknown): ReaderAudioSettings {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { ...DEFAULT_AUDIO_SETTINGS };
+  const input = raw as Record<string, unknown>;
+  const number = (value: unknown, min: number, max: number, fallback: number) =>
+    typeof value === "number" && Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
+  const flag = (value: unknown, fallback: boolean) => (typeof value === "boolean" ? value : fallback);
+  return {
+    rate: number(input.rate, AUDIO_RATES[0], AUDIO_RATES[AUDIO_RATES.length - 1], DEFAULT_AUDIO_SETTINGS.rate),
+    volume: number(input.volume, 0, 1, DEFAULT_AUDIO_SETTINGS.volume),
+    gapMs: Math.round(number(input.gapMs, 0, 3000, DEFAULT_AUDIO_SETTINGS.gapMs)),
+    autoTurn: flag(input.autoTurn, DEFAULT_AUDIO_SETTINGS.autoTurn),
+    highlight: AUDIO_HIGHLIGHTS.includes(input.highlight as AudioHighlight) ? (input.highlight as AudioHighlight) : DEFAULT_AUDIO_SETTINGS.highlight,
+    captions: flag(input.captions, DEFAULT_AUDIO_SETTINGS.captions),
+    browserVoice: flag(input.browserVoice, DEFAULT_AUDIO_SETTINGS.browserVoice),
+  };
+}
+
+/**
+ * Rectangle de la bulle à mettre en avant, en pixels de l'image affichée :
+ * la boîte du texte traduit sur une page rendue, le contour du texte d'origine
+ * sinon. `scale` : largeur affichée sur largeur de la page.
+ */
+export function zoneRect(
+  zone: { box: { x: number; y: number; width: number; height: number; rotation: number }; bounds: { x: number; y: number; width: number; height: number } },
+  translated: boolean,
+  scale: number,
+  margin = 6,
+): { left: number; top: number; width: number; height: number; rotation: number } {
+  const source = translated ? zone.box : zone.bounds;
+  return {
+    left: source.x * scale - margin,
+    top: source.y * scale - margin,
+    width: source.width * scale + 2 * margin,
+    height: source.height * scale + 2 * margin,
+    rotation: translated ? zone.box.rotation : 0,
+  };
 }

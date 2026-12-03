@@ -86,6 +86,8 @@ export interface ScanFolder {
   defaultVisibility?: ChapterVisibility;
   /** Identifiant d'adresse publique de la série, imprévisible ; créé à la première publication. */
   publicSlug?: string;
+  /** Voix de la lecture à voix haute : par type de zone et par personnage. Absente : voix par défaut de la langue. */
+  cast?: VoiceCast;
   createdAt: number;
   updatedAt: number;
 }
@@ -234,6 +236,62 @@ export interface ScanRegion {
   };
   /** Appels à une IA faits pour cette zone (niveau 3), du plus ancien au plus récent : on voit où l'IA est passée. */
   ai?: AiTrace[];
+  /** Personnage qui parle (identifiant dans `ScanFolder.cast`) : sa voix lit la zone. Absent : la voix du type de zone. */
+  speaker?: string;
+  /** Voix de synthèse enregistrée pour la traduction de la zone. */
+  voice?: RegionVoice;
+}
+
+// ─── Voix de synthèse ────────────────────────────────────────────
+
+/** Une voix réglée : son identifiant (celui du module de clip), son débit et, pour une voix locale, son intonation. */
+export interface VoiceRole {
+  voice: string;
+  speed: number;
+  tone?: string;
+}
+
+/** Un personnage de la série et sa voix. */
+export interface CastMember {
+  id: string;
+  name: string;
+  role: VoiceRole;
+}
+
+/** Les voix d'un dossier : une par type de texte, et une par personnage nommé. */
+export interface VoiceCast {
+  /** Bulles de dialogue et cris, quand le personnage n'est pas désigné. */
+  dialogue: VoiceRole;
+  /** Encadrés de narration ; absente : la voix des bulles. */
+  narration?: VoiceRole;
+  /** Pensées ; absente : la voix des bulles. */
+  thought?: VoiceRole;
+  characters: CastMember[];
+}
+
+/** Un mot lu et ses instants dans le son, pour le surligner pendant la lecture. */
+export interface VoiceWord {
+  text: string;
+  startMs: number;
+  endMs: number;
+}
+
+/**
+ * Voix enregistrée d'une zone. Le fichier est rangé sous une empreinte du
+ * texte et de la voix : la même phrase lue par la même voix n'est jamais
+ * redemandée. Si le texte de la zone change, la voix est à refaire.
+ */
+export interface RegionVoice {
+  /** Fichier dans `data/voices/`. */
+  file: string;
+  /** Texte réellement lu (nettoyé pour la synthèse). */
+  text: string;
+  voice: string;
+  speed: number;
+  tone?: string;
+  durationMs: number;
+  words: VoiceWord[];
+  at: number;
 }
 
 // ─── Vues renvoyées par le serveur ───────────────────────────────
@@ -306,7 +364,7 @@ export interface FolderView {
 
 export interface ChapterView {
   chapter: ScanChapter;
-  folder: { id: string; name: string };
+  folder: { id: string; name: string; cast?: VoiceCast };
   pages: PageSummary[];
   /** Pages qui peuvent être lues en public : exportées, et pas « laissées telles quelles ». */
   publishablePages?: number;
@@ -326,7 +384,38 @@ export interface PageView {
   imageUrl: string;
   exportUrl?: string;
   chapter: { id: string; number: string; title?: string; settings: ChapterSettings; pageIds: string[] };
-  folder: { id: string; name: string };
+  folder: { id: string; name: string; cast?: VoiceCast };
+}
+
+/** Une zone lue à voix haute dans la visionneuse : où elle est, ce qu'elle dit, et sa voix si elle existe. */
+export interface ReadingZone {
+  regionId: string;
+  kind: RegionKind;
+  /** Boîte du texte traduit, en pixels de la page. */
+  box: TextBox;
+  /** Rectangle du texte d'origine, en pixels de la page. */
+  bounds: { x: number; y: number; width: number; height: number };
+  /** Texte à lire (la traduction, nettoyée pour la synthèse). */
+  text: string;
+  /** Nom du personnage, quand il est désigné. */
+  speaker?: string;
+  /** Voix enregistrée et à jour ; absente : la zone n'a pas encore de voix. */
+  voice?: { url: string; durationMs: number; words: VoiceWord[] };
+}
+
+export interface ReadingPage {
+  pageId: string;
+  zones: ReadingZone[];
+}
+
+/** Ce que la visionneuse lit à voix haute : les zones de chaque page, dans l'ordre. */
+export interface ChapterReading {
+  pages: ReadingPage[];
+  /** Zones à lire, et combien ont déjà leur voix. */
+  zones: number;
+  voiced: number;
+  /** Langue de la traduction : la voix du navigateur la prend pour les zones sans voix. */
+  language: string;
 }
 
 /** Fichier déjà déposé dans les données du module (route d'envoi), à rattacher à un chapitre. */

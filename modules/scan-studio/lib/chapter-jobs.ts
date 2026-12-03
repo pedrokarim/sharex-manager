@@ -25,6 +25,7 @@ import {
   createJob,
   failJob,
   finishAnalysis,
+  interruptedSummary,
   jobProgress,
   type ChapterJob,
   type ChapterJobKind,
@@ -97,10 +98,19 @@ export function startAnalysisJob(chapterId: string, pageIds: string[], options: 
  * Lance la traduction d'une sélection de pages, sur le serveur. Lève une
  * erreur lisible si elle ne peut pas partir (niveau du chapitre, sélection).
  */
-export async function startTranslationJob(chapterId: string, pageIds: string[], options: { retranslate?: boolean }): Promise<void> {
+export async function startTranslationJob(chapterId: string, pageIds: string[], options: { retranslate?: boolean; thenVoices?: boolean }): Promise<void> {
   if (jobs.get(chapterId)?.running) throw new Error("Une analyse tourne déjà sur ce chapitre : attendez sa fin, ou arrêtez-la depuis la planche.");
   await api.startChapterTranslation(chapterId, pageIds, options);
   // Une analyse finie laisse la place : la planche montre la traduction.
+  jobs.delete(chapterId);
+  notify();
+  announceJobsChanged();
+}
+
+/** Lance la génération des voix d'une sélection de pages, sur le serveur. */
+export async function startVoiceJob(chapterId: string, pageIds: string[], options: { redo?: boolean } = {}): Promise<void> {
+  if (jobs.get(chapterId)?.running) throw new Error("Une analyse tourne déjà sur ce chapitre : attendez sa fin, ou arrêtez-la depuis la planche.");
+  await api.startChapterVoices(chapterId, pageIds, options);
   jobs.delete(chapterId);
   notify();
   announceJobsChanged();
@@ -149,12 +159,12 @@ export function chapterJobOf(record: JobRecord<ChapterJob>): ChapterJob | null {
     running,
     stopping: record.stopping === true,
     jobId: record.id,
-    ...(running ? {} : { summary: record.data.summary ?? record.summary ?? (record.state === "interrupted" ? "La traduction s’est interrompue." : undefined) }),
+    ...(running ? {} : { summary: record.data.summary ?? record.summary ?? (record.state === "interrupted" ? interruptedSummary(record.data.kind) : undefined) }),
     ...(failure ? { failure } : {}),
   };
 }
 
-/** La dernière traduction du chapitre sur le serveur, relue toutes les 1,5 s tant qu'elle tourne. */
+/** Le dernier traitement du chapitre sur le serveur (traduction ou voix), relu toutes les 1,5 s tant qu'il tourne. */
 function useServerChapterJob(chapterId: string): ChapterJob | null {
   const [job, setJob] = useState<ChapterJob | null>(null);
   useEffect(() => {
@@ -170,7 +180,7 @@ function useServerChapterJob(chapterId: string): ChapterJob | null {
     };
     const load = async () => {
       try {
-        const record = await api.getChapterTranslationJob(chapterId);
+        const record = await api.getChapterServerJob(chapterId);
         if (cancelled) return;
         const next = record ? chapterJobOf(record) : null;
         running = next?.running ?? false;

@@ -37,6 +37,8 @@ import type { ManualRenderer } from "../ai/version-compare";
 import { RegionMenuItems, type RegionActions } from "./region-menu";
 import { KIND_LABELS, MASK_KIND_LABELS, MASK_KIND_ORDER, MASK_SHAPE_LABELS, type Tool } from "./tools";
 import type { InpaintStatus } from "./use-inpaint";
+import { RegionVoiceSection } from "../voice/region-voice";
+import type { WorkshopVoices } from "../voice/use-workshop-voices";
 
 /** Ce dont les commandes d'IA ont besoin. Absent quand le niveau du chapitre est sous 3 : elles ne sont alors pas montrées. */
 export interface InspectorAi {
@@ -93,6 +95,8 @@ interface InspectorProps {
   readingZone?: boolean;
   /** Retour du bouton « Lire le texte de la zone », affiché sous lui. */
   readZoneStatus?: FeedbackState | null;
+  /** Lecture à voix haute : personnage de la zone, écoute de sa voix. */
+  voices?: WorkshopVoices;
 }
 
 export function Inspector(props: InspectorProps) {
@@ -311,6 +315,22 @@ function RegionFields(props: InspectorProps & { region: ScanRegion; servedFocusR
           </p>
         )}
       </Section>
+
+      {props.voices && (
+        <Section title="Voix">
+          <RegionVoiceSection
+            region={region}
+            voices={props.voices}
+            onSpeakerChange={(speaker) =>
+              onPatch((current) => {
+                const next = { ...current };
+                delete next.speaker;
+                return speaker ? { ...next, speaker } : next;
+              }, key("speaker"))
+            }
+          />
+        </Section>
+      )}
 
       <Section title="Masque">
         <Choice

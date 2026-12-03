@@ -5,7 +5,7 @@ import { Progress } from "@/components/ui/progress";
 import { cn } from "@/lib/utils";
 import type { ScanActivity } from "../../lib/chapter-jobs";
 
-const NAMES = { analyze: "Analyse", translate: "Traduction" } as const;
+const NAMES = { analyze: "Analyse", translate: "Traduction", voice: "Voix" } as const;
 
 /** « Traduction en cours », « Analyse : arrêt demandé ». */
 export function activityTitle(activity: ScanActivity): string {

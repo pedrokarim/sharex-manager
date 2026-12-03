@@ -17,6 +17,7 @@ import { SortableContext, rectSortingStrategy, sortableKeyboardCoordinates, useS
 import { CSS } from "@dnd-kit/utilities";
 import { AnimatePresence, MotionConfig, motion } from "framer-motion";
 import {
+  AudioLines,
   BookOpen,
   Check,
   CheckCircle2,
@@ -58,7 +59,7 @@ import { Progress } from "@/components/ui/progress";
 import { Spinner } from "@/components/ui/spinner";
 import { ActiveBeam } from "@/components/motion/active-beam";
 import { AnalyzeDialog } from "../components/library/analyze-dialog";
-import { dismissChapterJob, jobProgress, stopChapterJob, useChapterJob, type ChapterJob, type ChapterJobKind, type PageJob } from "../lib/chapter-jobs";
+import { JOB_NAMES, dismissChapterJob, jobProgress, stopChapterJob, useChapterJob, type ChapterJob, type ChapterJobKind, type PageJob } from "../lib/chapter-jobs";
 import { buildChapterArchive, describeArchive, renderStalePages, saveBlob } from "../components/library/archive-export";
 import { TranslationText } from "../components/library/translation-progress";
 import { describeChapterExport, exportChapterPages, renderPageExport } from "../lib/page-export";
@@ -67,6 +68,7 @@ import { LibraryNotice, PAGE_GRID, PageBoardSkeleton } from "../components/libra
 import { ObjectContextMenu, ObjectMenuButton, type MenuEntry } from "../components/library/object-menu";
 import { SettingsDialog } from "../components/library/settings-dialog";
 import { TranslateDialog } from "../components/library/translate-dialog";
+import { VoicesDialog } from "../components/voice/voices-dialog";
 import { UploadQueue, type UploadItem } from "../components/library/upload-queue";
 import { useDialogTarget } from "../components/library/use-dialog-target";
 import { VisibilityDialog } from "../components/library/visibility-dialog";
@@ -159,6 +161,7 @@ function ChapterBoard({ chapterId }: { chapterId: string }) {
   // Analyse et traduction ne partent que de ces deux fenêtres, ouvertes d'un clic.
   const [analyzeOpen, setAnalyzeOpen] = useState(false);
   const [translateOpen, setTranslateOpen] = useState(false);
+  const [voicesOpen, setVoicesOpen] = useState(false);
   const [visibilityOpen, setVisibilityOpen] = useState(false);
   const [archiving, setArchiving] = useState(false);
   const [rendering, setRendering] = useState(false);
@@ -588,6 +591,14 @@ function ChapterBoard({ chapterId }: { chapterId: string }) {
         ? "Le niveau maximal de ce chapitre interdit la traduction automatique : elle demande le niveau 2, à changer dans les réglages du chapitre."
         : null;
 
+  const voicesBlocked = busy
+    ? busy
+    : !view
+    ? "Chapitre en cours de chargement."
+    : !pages.some((page) => page.hasTranslation && !page.skipped)
+      ? "Aucune page traduite : les voix lisent la traduction des bulles."
+      : null;
+
   const importButton = (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -630,6 +641,7 @@ function ChapterBoard({ chapterId }: { chapterId: string }) {
             </Button>
             <GatedAction label="Analyser" icon={ScanText} blocked={analyzeBlocked} onClick={() => setAnalyzeOpen(true)} />
             <GatedAction label="Traduire" icon={Languages} blocked={translateBlocked} onClick={() => setTranslateOpen(true)} />
+            <GatedAction label="Voix" icon={AudioLines} blocked={voicesBlocked} onClick={() => setVoicesOpen(true)} />
             <Button
               variant="outline"
               size="icon"
@@ -825,6 +837,18 @@ function ChapterBoard({ chapterId }: { chapterId: string }) {
 
       <TranslateDialog open={translateOpen} onOpenChange={setTranslateOpen} chapterId={chapterId} pages={pages} />
 
+      {view && (
+        <VoicesDialog
+          open={voicesOpen}
+          onOpenChange={setVoicesOpen}
+          chapterId={chapterId}
+          pages={pages}
+          folder={view.folder}
+          language={view.chapter.settings.targetLanguage}
+          onCastSaved={(cast) => setView((previous) => previous && { ...previous, folder: { ...previous.folder, cast } })}
+        />
+      )}
+
       <VisibilityDialog
         open={visibilityOpen}
         onOpenChange={setVisibilityOpen}
@@ -896,9 +920,9 @@ const JOB_CHIPS: Record<PageJob["state"], string> = {
 function jobLabel(job: PageJob, kind: ChapterJobKind): string {
   // Des mots courts : la vignette est étroite, et sa pastille dit déjà l'essentiel.
   if (job.state === "queued") return "En attente";
-  if (job.state === "running") return kind === "analyze" ? "Analyse…" : "Traduction…";
+  if (job.state === "running") return kind === "analyze" ? "Analyse…" : kind === "voice" ? "Voix…" : "Traduction…";
   if (job.state === "error") return job.detail ?? "Échec";
-  return job.detail ?? (kind === "analyze" ? "Analysée" : "Traduite");
+  return job.detail ?? (kind === "analyze" ? "Analysée" : kind === "voice" ? "Voix prêtes" : "Traduite");
 }
 
 interface ChapterJobBarProps {
@@ -919,7 +943,7 @@ interface ChapterJobBarProps {
  */
 function ChapterJobBar({ job, pageNumbers, onStop, onDismiss, onSkip, skipStatus }: ChapterJobBarProps) {
   const { settled, total } = jobProgress(job);
-  const name = job.kind === "analyze" ? "Analyse" : "Traduction";
+  const name = JOB_NAMES[job.kind];
   const candidates = (job.untranslatable ?? []).filter((id) => pageNumbers.has(id));
   const numbers = candidates.map((id) => pageNumbers.get(id)).join(", ");
 
@@ -958,7 +982,7 @@ function ChapterJobBar({ job, pageNumbers, onStop, onDismiss, onSkip, skipStatus
             </Button>
           )}
         </div>
-        {job.running && <Progress value={total === 0 ? 0 : Math.round((settled / total) * 100)} aria-label={`Avancement de ${job.kind === "analyze" ? "l’analyse" : "la traduction"}`} className="h-1.5" />}
+        {job.running && <Progress value={total === 0 ? 0 : Math.round((settled / total) * 100)} aria-label={`Avancement : ${name.toLowerCase()}`} className="h-1.5" />}
         {!job.running && job.failure && <p className="text-sm text-destructive">{job.failure}</p>}
         {!job.running && candidates.length > 0 && (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">

@@ -18,6 +18,7 @@ import { getAbsoluteUploadPath } from "@/lib/config";
 import { sortNatural } from "../natural-sort";
 import { isPageStatus, sanitizeRegions } from "../sanitize-page";
 import { awaitsAnalysis, zoneProgress } from "../translate-zones";
+import { sanitizeCast, speechText } from "../voice";
 import {
   assetExists,
   assetPath,
@@ -246,11 +247,15 @@ export function updateFolder(folderId: unknown, patch: unknown): ScanFolder {
   const defaults: ChapterSettings | undefined = changes.defaults === undefined ? undefined : sanitizeSettings(changes.defaults);
   const glossary: GlossaryEntry[] | undefined = changes.glossary === undefined ? undefined : sanitizeGlossary(changes.glossary);
   if (changes.defaultVisibility !== undefined && !isChapterVisibility(changes.defaultVisibility)) throw new Error("Visibilité inconnue.");
+  // `null` revient aux voix proposées d'office pour la langue.
+  const cast = changes.cast === undefined || changes.cast === null ? changes.cast : sanitizeCast(changes.cast);
 
   const folder = requireFolder(folderId);
   if (name !== undefined) folder.name = name;
   if (defaults) folder.defaults = defaults;
   if (glossary) folder.glossary = glossary;
+  if (cast === null) delete folder.cast;
+  else if (cast) folder.cast = cast;
   if (changes.defaultVisibility !== undefined) {
     // Ne vaut que pour les chapitres créés ensuite : les chapitres existants gardent la leur.
     if (changes.defaultVisibility === "private") delete folder.defaultVisibility;
@@ -307,7 +312,7 @@ export function getChapter(chapterId: unknown): ChapterView {
   const pages = pagesOf(chapter);
   return {
     chapter,
-    folder: { id: folder.id, name: folder.name },
+    folder: { id: folder.id, name: folder.name, ...(folder.cast ? { cast: folder.cast } : {}) },
     pages: pages.map(summarizePage),
     publishablePages: countPublishable(pages),
     publicPath: publicPathOf(chapter, folder),
@@ -719,7 +724,7 @@ export function getPage(pageId: unknown): PageView {
       settings: chapter.settings,
       pageIds: chapter.pageIds,
     },
-    folder: { id: folder.id, name: folder.name },
+    folder: { id: folder.id, name: folder.name, ...(folder.cast ? { cast: folder.cast } : {}) },
   };
 }
 
@@ -754,7 +759,7 @@ export function savePage(pageId: unknown, input: unknown): { revision: number; u
   if (fields.revision !== page.revision) {
     throw new Error("Cette page a été modifiée ailleurs depuis son ouverture : rechargez-la avant d'enregistrer.");
   }
-  const regions: ScanRegion[] = sanitizeRegions(fields.regions, page.source);
+  const regions: ScanRegion[] = keepVoices(sanitizeRegions(fields.regions, page.source), page.regions);
 
   page.regions = regions;
   if (fields.status !== undefined) page.status = fields.status;
@@ -763,6 +768,40 @@ export function savePage(pageId: unknown, input: unknown): { revision: number; u
   writePage(page);
   rememberApproved(page.chapterId, regions);
   return { revision: page.revision, updatedAt: page.updatedAt };
+}
+
+/**
+ * Une voix posée par le serveur (génération d'un chapitre) pendant que la page
+ * était ouverte dans l'atelier n'est pas dans ce que l'atelier enregistre :
+ * elle est reprise tant qu'elle lit encore le texte de sa zone.
+ */
+function keepVoices(incoming: ScanRegion[], stored: ScanRegion[]): ScanRegion[] {
+  const before = new Map(stored.map((region) => [region.id, region]));
+  return incoming.map((region) => {
+    if (region.voice) return region;
+    const voice = before.get(region.id)?.voice;
+    return voice && voice.text === speechText(region.translation.text) ? { ...region, voice } : region;
+  });
+}
+
+/**
+ * Pose des voix générées sur le serveur dans les zones d'une page, relue
+ * juste avant. Une zone dont le texte a changé entre-temps ne reçoit rien.
+ * L'atelier ouvert sur la page peut encore enregistrer : `keepVoices` garde
+ * ces voix.
+ */
+export function attachVoices(pageId: string, voices: Map<string, ScanRegion["voice"]>): number {
+  const page = requirePage(pageId);
+  let attached = 0;
+  page.regions = page.regions.map((region) => {
+    const voice = voices.get(region.id);
+    if (!voice || voice.text !== speechText(region.translation.text)) return region;
+    attached++;
+    return { ...region, voice };
+  });
+  // Ni la révision ni la date ne bougent : une voix ne change pas l'image, le rendu de la page reste à jour.
+  if (attached > 0) writePage(page);
+  return attached;
 }
 
 /**

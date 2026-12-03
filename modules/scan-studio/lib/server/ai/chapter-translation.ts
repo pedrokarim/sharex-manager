@@ -44,6 +44,7 @@ import {
   type ChapterZone,
 } from "./chapter-batches";
 import { AiCallError, type AiPalette, type AiPaletteModel, type AiUsage } from "./providers";
+import { startChapterVoices } from "../voices";
 
 export const MODULE = "scan-studio";
 export const TRANSLATION_KIND = "chapter-translation";
@@ -61,6 +62,8 @@ export interface ChapterTranslationRequest {
   pageIds: string[];
   /** Reprend aussi les zones déjà proposées (jamais celles corrigées ou validées). */
   retranslate?: boolean;
+  /** Une fois la traduction finie, génère les voix des mêmes pages. */
+  thenVoices?: boolean;
 }
 
 const count = (value: number, one: string, many: string) => `${value} ${value < 2 ? one : many}`;
@@ -376,10 +379,22 @@ export function startChapterTranslation(request: ChapterTranslationRequest): Job
       data: { ...createJob(chapter.id, "translate", pageIds), folderId: chapter.folderId },
     },
     (context) =>
-      runTranslation({ ...request, pageIds }, context).catch((error: unknown) => {
-        const job = failJob(context.data, messageOf(error));
-        return { summary: job.summary, state: "failed" as const, error: messageOf(error), data: job };
-      }),
+      runTranslation({ ...request, pageIds }, context)
+        .then((outcome) => {
+          // Les voix suivent une traduction allée à son terme ; arrêtée ou en échec, on ne lance rien de plus.
+          if (request.thenVoices && !outcome.state) {
+            try {
+              startChapterVoices({ chapterId: chapter.id, pageIds });
+            } catch (error) {
+              console.error("[scan-studio] voix non lancées après la traduction :", error);
+            }
+          }
+          return outcome;
+        })
+        .catch((error: unknown) => {
+          const job = failJob(context.data, messageOf(error));
+          return { summary: job.summary, state: "failed" as const, error: messageOf(error), data: job };
+        }),
   );
   return job;
 }

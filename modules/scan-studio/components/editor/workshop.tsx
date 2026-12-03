@@ -19,6 +19,8 @@ import {
   Redo2,
   Undo2,
   Languages,
+  Headphones,
+  Square,
 } from "lucide-react";
 import { toast } from "sonner";
 import { ActionStatus, useFeedback, type Feedback } from "@/components/feedback";
@@ -60,6 +62,8 @@ import { useInpaint } from "./use-inpaint";
 import { createPixelReader, type ReadPixels } from "../../lib/inpaint-patch";
 import { exportNameOf } from "../../lib/page-export";
 import { usePageHistory, type SaveState } from "./use-page-history";
+import { CastDialog } from "../voice/cast-dialog";
+import { useWorkshopVoices } from "../voice/use-workshop-voices";
 
 /** Plafond de zones d'une page à l'enregistrement (voir `sanitize-page.ts`). */
 const MAX_REGIONS = 400;
@@ -154,6 +158,7 @@ export function Workshop({ view: pageView, onReload }: WorkshopProps) {
   }, []);
 
   const selected = findRegion(regions, selectedId);
+  const voices = useWorkshopVoices({ chapterId: chapter.id, pageId: page.id, folder, language: settings.targetLanguage, regions, onSelect: setSelectedId });
   const pageIndex = chapter.pageIds.indexOf(page.id);
   const previousPageId = pageIndex > 0 ? chapter.pageIds[pageIndex - 1] : null;
   const nextPageId = pageIndex >= 0 && pageIndex < chapter.pageIds.length - 1 ? chapter.pageIds[pageIndex + 1] : null;
@@ -853,6 +858,22 @@ export function Workshop({ view: pageView, onReload }: WorkshopProps) {
               {translateBlocker ?? "Traduit les zones qui n’ont pas encore de traduction, par l’IA connectée. Seul le texte des bulles part, les réponses sont vérifiées zone par zone."}
             </TooltipContent>
           </Tooltip>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <span className="inline-flex" tabIndex={voices.spokenCount === 0 ? 0 : undefined}>
+                <Button variant="outline" size="sm" className="h-8 gap-2" disabled={voices.spokenCount === 0} onClick={() => voices.listenPage(selected?.id)} aria-pressed={voices.readingPage}>
+                  {voices.readingPage ? <Square className="h-3.5 w-3.5 fill-current" /> : <Headphones className="h-4 w-4" />}
+                  {voices.readingPage ? "Arrêter" : "Écouter"}
+                  <span className="hidden min-[1800px]:inline">{voices.readingPage ? " la lecture" : " la page"}</span>
+                </Button>
+              </span>
+            </TooltipTrigger>
+            <TooltipContent className="max-w-64">
+              {voices.spokenCount === 0
+                ? "Aucune zone traduite à lire sur cette page."
+                : "Lit les zones traduites dans l’ordre, avec les voix du dossier, à partir de la zone choisie. Les voix manquantes sont faites au passage."}
+            </TooltipContent>
+          </Tooltip>
           <Button size="sm" className="ml-2 h-8 gap-2" loading={exporting} disabled={!image} onClick={() => void exportPage()}>
             <ImageDown className="h-4 w-4" />
             Exporter<span className="hidden min-[1800px]:inline"> la page</span>
@@ -955,12 +976,22 @@ export function Workshop({ view: pageView, onReload }: WorkshopProps) {
             onReadZone={selected && canReadZone ? () => readZone(selected.id, false) : undefined}
             readingZone={selected ? readingZoneId === selected.id : false}
             readZoneStatus={zoneStatusFor("read")}
+            voices={voices}
           />
         </aside>
       </div>
 
       {/* ─── Zones ──────────────────────────────────────────────── */}
       <RegionStrip regions={regions} selectedId={selected ? selected.id : null} onSelect={setSelectedId} overflowing={overflowing} actions={actions} />
+
+      <CastDialog
+        open={voices.castOpen}
+        onOpenChange={voices.setCastOpen}
+        folderId={folder.id}
+        cast={voices.folderCast}
+        language={settings.targetLanguage}
+        onSaved={voices.setCast}
+      />
     </div>
   );
 }
