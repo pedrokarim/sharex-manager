@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isAdmin, requireAccess, withAuth } from "@/lib/api-guard";
 import { apiModuleManager } from "@/lib/modules/module-manager.api";
+import { effectiveModuleSettings } from "@/lib/modules/module-state";
 
 /** Nom de réglage qui ressemble à un secret : jamais montré à un compte non admin. */
 const SECRET_LIKE = /(key|secret|token|password|credential)/i;
@@ -30,7 +31,7 @@ export const GET = withAuth(async (
       );
     }
 
-    const settings: Record<string, unknown> = loadedModule.config.settings || {};
+    const settings = effectiveModuleSettings(moduleName, loadedModule.config.settings);
     return NextResponse.json({
       settings: isAdmin(session)
         ? settings

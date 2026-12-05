@@ -303,7 +303,11 @@ export default function PipelinesPage({}: PipelinesPageProps) {
                       {index + 1}
                     </span>
                     <StepIcon kind={step.kind} />
-                    <span className="font-medium">
+                    {/* Le libellé garde sa ligne : sinon le prompt tronqué à côté l'écrase mot par mot. */}
+                    <span
+                      className="max-w-[40%] shrink-0 truncate font-medium"
+                      title={step.label || undefined}
+                    >
                       {step.label ||
                         STEP_KINDS.find((kind) => kind.value === step.kind)?.label}
                     </span>
@@ -313,7 +317,7 @@ export default function PipelinesPage({}: PipelinesPageProps) {
                       </Badge>
                     )}
                     {step.prompt && (
-                      <span className="truncate text-muted-foreground">
+                      <span className="min-w-0 truncate text-muted-foreground">
                         {step.prompt}
                       </span>
                     )}

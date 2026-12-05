@@ -7,6 +7,7 @@ import {
   ModuleHooks,
 } from "../../types/modules";
 import { z } from "zod";
+import { readModuleState as readState, writeModuleState as writeState } from "./module-state";
 
 const ModulePageConfigSchema = z.object({
   path: z.string(),
@@ -111,40 +112,6 @@ const ModuleConfigSchema = z.object({
 });
 
 const PROCESS_TIMEOUT_MS = 30_000;
-
-/**
- * État propre à l'instance : modules activés, réglages, traitement à l'envoi.
- *
- * `module.json` fait partie du code et de l'image Docker : y écrire perdait
- * tous les choix de l'administrateur au déploiement suivant. Il ne porte plus
- * que les valeurs par défaut ; ce fichier, dans le volume `data/`, les
- * surcharge.
- */
-const STATE_FILE = path.join(process.cwd(), "data", "modules-state.json");
-
-interface ModuleState {
-  enabled?: boolean;
-  settings?: Record<string, unknown>;
-  autoProcess?: boolean;
-}
-
-function readState(): Record<string, ModuleState> {
-  try {
-    const parsed = JSON.parse(fs.readFileSync(STATE_FILE, "utf-8"));
-    return parsed && typeof parsed === "object" ? parsed : {};
-  } catch {
-    return {};
-  }
-}
-
-function writeState(change: (state: Record<string, ModuleState>) => void) {
-  const state = readState();
-  change(state);
-  fs.mkdirSync(path.dirname(STATE_FILE), { recursive: true });
-  const temporary = `${STATE_FILE}.${process.pid}.tmp`;
-  fs.writeFileSync(temporary, JSON.stringify(state, null, 2));
-  fs.renameSync(temporary, STATE_FILE);
-}
 
 /** Configuration effective : `module.json` surchargé par l'état de l'instance. */
 function withState(config: ModuleConfig): ModuleConfig {

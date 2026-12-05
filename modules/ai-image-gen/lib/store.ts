@@ -9,6 +9,7 @@
 import fs from "fs";
 import path from "path";
 import { readSecretJson, writeSecretJson } from "@/lib/security/secret-file";
+import { savedModuleSettings } from "@/lib/modules/module-state";
 import type { CustomEngineConfig, CliEngineSettings } from "./engines/registry";
 import { decodeImage } from "./image-type";
 import type { LogLine } from "./engines/types";
@@ -90,7 +91,14 @@ export function getSettings(): ModuleSettings {
     path.join(MODULE_DIR, "module.json"),
     {}
   );
-  return { ...injectedSettings, ...(config.settings ?? {}) };
+  // Les valeurs de `module.json` ne sont que des défauts : les réglages
+  // enregistrés passent par-dessus, relus ici parce que la page Moteurs les
+  // enregistre depuis une autre instance que celle qui génère.
+  return {
+    ...(config.settings ?? {}),
+    ...injectedSettings,
+    ...(savedModuleSettings("ai-image-gen") as ModuleSettings),
+  };
 }
 
 // ─── Secrets et configuration des moteurs ────────────────────────

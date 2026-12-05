@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { apiModuleManager } from "@/lib/modules/module-manager.api";
+import { effectiveModuleSettings } from "@/lib/modules/module-state";
 import { modulePageTitle } from "@/lib/modules/page-title";
 import { ModulePageLoader } from "./module-page-loader";
 
@@ -55,7 +56,9 @@ export default async function ModulePage({ params }: ModulePageProps) {
       moduleName={moduleName}
       pagePath={pagePath}
       moduleConfig={loadedModule.config}
-      settings={loadedModule.config.settings || {}}
+      // Relus à chaque rendu : l'instance du gestionnaire vue par les pages
+      // ne se recharge pas quand la route des réglages enregistre.
+      settings={effectiveModuleSettings(moduleName, loadedModule.config.settings)}
     />
   );
 }
