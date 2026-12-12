@@ -127,13 +127,14 @@ export function chapterNumberOf(raw: string | undefined): string | undefined {
 export const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** Un chapitre résolu, sans champ vide. */
-export function chapterOf(info: { series?: string; chapterNumber?: string; chapterTitle?: string; language?: string; seriesCoverUrl?: string }, pages: SourcePage[]): ResolvedChapter {
+export function chapterOf(info: { series?: string; chapterNumber?: string; chapterTitle?: string; language?: string; credit?: string; seriesCoverUrl?: string }, pages: SourcePage[]): ResolvedChapter {
   return {
     info: {
       ...(info.series ? { series: info.series } : {}),
       ...(info.chapterNumber ? { chapterNumber: info.chapterNumber } : {}),
       ...(info.chapterTitle ? { chapterTitle: info.chapterTitle } : {}),
       ...(info.language ? { language: info.language } : {}),
+      ...(info.credit ? { credit: info.credit } : {}),
       ...(info.seriesCoverUrl ? { seriesCoverUrl: info.seriesCoverUrl } : {}),
       pageCount: pages.length,
     },

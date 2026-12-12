@@ -1281,6 +1281,7 @@ pages du lecteur ouvertes aux robots par `robots.txt`, images lisibles sans
 | mushokutensei-manga.com | `wordpress-reader.ts` | `/manga/<série>-chapter-<numéro>/`, sur n’importe quel sous-domaine (`w7` aujourd’hui) | Famille « article WordPress » : une page pour tout le chapitre, images reconnues à leur serveur (`img.mangarchive.com`), dans l’ordre du document. Attributs entre apostrophes, adresses avec des espaces |
 | cocomic.co | `madara.ts` | `/manga/<série>/<chapitre>/` | Famille « Madara » : une page pour tout le chapitre (mode « liste » du lecteur, `?style=list`), balises `<img class="wp-manga-chapter-img">`, adresse dans `data-src`. Images sur `cdn2.cocomic.co`, qui renvoie une fois vers la même adresse en https. `og:image` est la couverture de la série |
 | Scan Read (domaine dans `SCAN_READ_HOST`) | `scan-read.ts` | `/<série>-<n° série>/chapter-<numéro>-<n° chapitre>/` (le numéro peut avoir une partie : `chapter-12-5-…`) | Chapitres en anglais. Une page pour tout le chapitre : balises `<img data-index="<rang>">`, rang à partir de 1, images sur `im.<domaine>`. Le nom de la série est le lien du titre `<h1 id="title-detail-manga">`, `og:image` la couverture. Images, couverture et icône répondent 403 sans `Referer` : l’adaptateur déclare `sendsReferer` (§ 19.2). Vérifié le 02/12/2026 |
+| Gallery Read (domaine dans `GALLERY_READ_HOST`) | `gallery-read.ts` | `/<rubrique><numéro>/` (`/galerie1366/`) | Œuvres en japonais, site WordPress. Une page pour toute l’œuvre : balises `<img class="manga-tate-image">` dans l’ordre du document ; les cases `data-type="blank"` ne sont qu’un lien vers le site de vente. Le site ne montre qu’un extrait de chaque œuvre (30 pages sur 82 pour l’exemple) : seul l’extrait est importé. Titre entre 『』 dans `<h1 class="entry-title">`, auteur sur la ligne « 【術師】 », `og:image` la couverture. Images sur le même domaine, sans `Referer`. Vérifié le 13/12/2026 depuis le serveur de production |
 
 Le domaine de Scan Read n’est écrit nulle part dans le dépôt. Il se règle
 par l’environnement du serveur : `SCAN_READ_HOST` (le domaine nu, sans
@@ -1289,7 +1290,9 @@ le champ de saisie et le bouton d’essai de la page « Sources »), et au
 besoin `SCAN_READ_IMAGE_HOST` (`im.<domaine>` par défaut). Sans
 `SCAN_READ_HOST`, l’adaptateur n’est pas créé et la page « Sources » ne le
 montre pas ; une valeur mal formée le désactive, avec un message dans le
-journal du serveur. Les tests emploient un domaine fictif.
+journal du serveur. Les tests emploient un domaine fictif. Gallery Read
+suit la même règle, avec `GALLERY_READ_HOST` et `GALLERY_READ_EXAMPLE`
+(`private-host.ts` met au propre ce qui est lu pour les deux).
 
 Ce que tous rendent : le nom de la série tel que la page l’écrit (lien vers
 sa fiche, fil d’Ariane, titre), débarrassé du nom du site, ou à défaut une

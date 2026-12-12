@@ -8,6 +8,7 @@
 
 import { SourceError, type SourceAdapter } from "./adapter";
 import { hostMatches } from "./fetcher";
+import { galleryReadFromEnv } from "./gallery-read";
 import { lelscanfrAdapter } from "./lelscanfr";
 import { lelscansAdapter } from "./lelscans";
 import { cocomicAdapter } from "./madara";
@@ -17,11 +18,13 @@ import { mushokuTenseiMangaAdapter } from "./wordpress-reader";
 
 /**
  * Les adaptateurs connus, dans l'ordre où la page « Sources » les présente.
- * Scan Read n'y figure que si `SCAN_READ_HOST` est définie (voir `scan-read.ts`).
+ * Scan Read n'y figure que si `SCAN_READ_HOST` est définie (voir `scan-read.ts`),
+ * Gallery Read que si `GALLERY_READ_HOST` l'est (voir `gallery-read.ts`).
  */
 export function sourceAdapters(env: Record<string, string | undefined> = process.env): SourceAdapter[] {
   const scanRead = scanReadFromEnv(env);
-  return [mangadexAdapter, lelscanfrAdapter, lelscansAdapter, mushokuTenseiMangaAdapter, cocomicAdapter, ...(scanRead ? [scanRead] : [])];
+  const galleryRead = galleryReadFromEnv(env);
+  return [mangadexAdapter, lelscanfrAdapter, lelscansAdapter, mushokuTenseiMangaAdapter, cocomicAdapter, ...(scanRead ? [scanRead] : []), ...(galleryRead ? [galleryRead] : [])];
 }
 
 export const ADAPTERS: SourceAdapter[] = sourceAdapters();

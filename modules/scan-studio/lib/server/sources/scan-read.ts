@@ -31,6 +31,7 @@
 import type { ChapterInfo, ResolvedChapter, SourceAdapter, SourceContext } from "./adapter";
 import { SourceError } from "./adapter";
 import { cleanText, findElements, findTags, humanizeSlug, imageAddress, metaImage, pageLanguage, pageTitle } from "./html";
+import { exampleLink, hostOf } from "./private-host";
 import { assertDeclaredHosts, chapterNumberOf, chapterOf, declaredCover, escapeRegExp, fetchReaderPage, noImagesError, toPages, type ReaderPage } from "./reader";
 
 const NAME = "Scan Read";
@@ -51,20 +52,6 @@ export interface ScanReadConfig {
   imageHost: string;
   /** Un vrai lien de chapitre, s'il est donné et bien formé. */
   example?: string;
-}
-
-/** Un nom de domaine, au moins deux étiquettes, sans schéma, chemin ni port. */
-const HOSTNAME = /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
-
-/** « https://www.Exemple.org/ » devient « exemple.org » ; ce qui n'est pas un domaine ne donne rien. */
-function hostOf(raw: string | undefined): string | undefined {
-  const host = (raw ?? "")
-    .trim()
-    .toLowerCase()
-    .replace(/^https?:\/\//, "")
-    .replace(/\/+$/, "")
-    .replace(/\.$/, "");
-  return HOSTNAME.test(host) ? host.replace(/^www\./, "") : undefined;
 }
 
 /**
@@ -88,17 +75,7 @@ export function readScanReadConfig(env: Record<string, string | undefined> = pro
     return undefined;
   }
 
-  let example: string | undefined;
-  const exampleRaw = env.SCAN_READ_EXAMPLE?.trim();
-  if (exampleRaw) {
-    try {
-      const url = new URL(exampleRaw);
-      if (hostOf(url.hostname) === host && CHAPTER_PATH.test(url.pathname)) example = url.toString();
-    } catch {
-      // Lien illisible : signalé juste après.
-    }
-    if (!example) console.warn("[scan-studio] SCAN_READ_EXAMPLE n’est pas un lien de chapitre du site de SCAN_READ_HOST : il est ignoré.");
-  }
+  const example = exampleLink(env.SCAN_READ_EXAMPLE, host, (url) => CHAPTER_PATH.test(url.pathname), "SCAN_READ_EXAMPLE", "SCAN_READ_HOST");
   return { host, imageHost, example };
 }
 
