@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { DateRange } from "react-day-picker";
 import {
   Bookmark,
+  BookmarkPlus,
   CalendarDays,
   Check,
   CircleAlert,
@@ -35,6 +36,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
+import { SaveReferenceDialog } from "./save-reference-dialog";
 import { REFERENCE_ROLE_INFO, type ReferenceRole } from "../lib/reference-roles";
 import {
   callModule,
@@ -55,6 +57,8 @@ export interface PickedImage {
   name: string;
   /** Rôle d'une référence enregistrée : il la suit dans le compositeur. */
   role?: ReferenceRole;
+  /** Évite de proposer un second enregistrement depuis la vignette du studio. */
+  saved?: boolean;
 }
 
 export type PickerSource = "uploads" | "studio" | "references" | "device" | "link";
@@ -114,6 +118,12 @@ export function ImagePicker({
 }: ImagePickerProps) {
   const [source, setSource] = useState<PickerSource>(initialSource);
   const [selected, setSelected] = useState<Tile[]>([]);
+  // Le choix d'une référence ne doit pas remplacer les images déjà cochées.
+  const [attachments, setAttachments] = useState<Tile[] | null>(null);
+  const [draft, setDraft] = useState<PickedImage | null>(null);
+  const adding = attachments !== null;
+  const limit = adding ? 1 : maxSelection;
+  const title = adding ? "Ajouter une référence" : "Image de départ";
   const [importing, setImporting] = useState(false);
   // Retour de la sélection (limite atteinte, import refusé) : dans le pied
   // de la fenêtre, à côté du compte des images choisies et de « Joindre ».
@@ -124,6 +134,8 @@ export function ImagePicker({
     if (open) {
       setSource(initialSource);
       setSelected([]);
+      setAttachments(null);
+      setDraft(null);
       clearFooter();
     }
   }, [open, initialSource, clearFooter]);
@@ -135,31 +147,50 @@ export function ImagePicker({
         setSelected(selected.filter((entry) => entry.key !== tile.key));
         return;
       }
-      if (maxSelection <= 1) {
+      if (limit <= 1) {
         setSelected([tile]);
         return;
       }
-      if (selected.length >= maxSelection) {
-        footer.info(`${maxSelection} images au maximum pour ce moteur. Retirez-en une pour en choisir une autre.`);
+      if (selected.length >= limit) {
+        footer.info(`${limit} images au maximum pour ce moteur. Retirez-en une pour en choisir une autre.`);
         return;
       }
       setSelected([...selected, tile]);
     },
     // `footer.info` garde le même effet d'un rendu à l'autre.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [selected, maxSelection, clearFooter]
+    [selected, limit, clearFooter]
   );
+
+  const startAdding = () => {
+    clearFooter();
+    setAttachments(selected);
+    setSelected([]);
+    setSource("device");
+  };
+
+  const returnToLibrary = (entry?: LibraryReference) => {
+    clearFooter();
+    const previous = attachments ?? [];
+    setSelected(entry && previous.length < maxSelection ? [...previous, libraryTile(entry)] : previous);
+    setAttachments(null);
+    setSource("references");
+  };
 
   const finish = useCallback(
     (images: PickedImage[]) => {
       if (!images.length) return;
+      if (adding) {
+        setDraft(images[0]);
+        return;
+      }
       onPick(images.slice(0, maxSelection));
       onOpenChange(false);
     },
-    [maxSelection, onOpenChange, onPick]
+    [adding, maxSelection, onOpenChange, onPick]
   );
 
-  const confirmTiles = async () => {
+  const confirmTiles = async (saveOnly = false) => {
     setImporting(true);
     footer.clear();
     try {
@@ -168,9 +199,11 @@ export function ImagePicker({
           ...(await sameOriginImageToBase64(tile.source)),
           name: tile.name,
           role: tile.role,
+          saved: tile.key.startsWith("library:"),
         }))
       );
-      finish(images);
+      if (saveOnly) setDraft(images[0]);
+      else finish(images);
     } catch (error) {
       footer.error(errorMessage(error, "Les images choisies n’ont pas pu être importées. Réessayez."));
     } finally {
@@ -179,6 +212,8 @@ export function ImagePicker({
   };
 
   const browsing = source === "uploads" || source === "studio" || source === "references";
+  const canSaveSelection = !adding && (source === "uploads" || source === "studio")
+    && selected.length === 1 && !selected[0].key.startsWith("library:");
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -186,35 +221,35 @@ export function ImagePicker({
         className="flex h-[min(760px,calc(100svh-2rem))] w-full max-w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-5xl"
         showCloseButton={false}
       >
-        <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col md:flex-row">
           {/* ─── Sources ───────────────────────────── */}
-          {/* Sur mobile, les sources défilent en ligne : l'enveloppe porte le
-              filet et laisse la place du bouton de fermeture ; la barre de
-              défilement, inutile au doigt, est masquée. */}
-          <div className="shrink-0 border-b pr-11 md:w-52 md:border-r md:border-b-0 md:pr-0">
+          {/* Les sources passent à la ligne sur mobile pour garder l'onglet actif visible. */}
+          <div className="min-w-0 shrink-0 border-b pr-11 md:w-52 md:overflow-y-auto md:border-r md:border-b-0 md:pr-0">
             <nav
               aria-label="Provenance de l'image"
-              className="flex gap-1 overflow-x-auto overflow-y-hidden p-2 [scrollbar-width:none] md:flex-col md:overflow-visible md:p-3 [&::-webkit-scrollbar]:hidden"
+              className="flex flex-wrap gap-1 p-2 md:flex-col md:flex-nowrap md:p-3"
             >
               <div className="hidden px-2 pt-1 pb-3 md:block">
-                <DialogTitle className="text-base">Image de départ</DialogTitle>
+                <DialogTitle className="pr-0 text-base">{title}</DialogTitle>
                 <DialogDescription className="text-xs">
-                  {maxSelection > 1
-                    ? `Jusqu'à ${maxSelection} images`
+                  {limit > 1
+                    ? `Jusqu'à ${limit} images`
                     : "Une image"}
                 </DialogDescription>
               </div>
               {SOURCES.map((entry) => {
+                if (adding && entry.id === "references") return null;
                 const Icon = entry.icon;
                 const active = entry.id === source;
                 return (
                   <button
                     key={entry.id}
                     type="button"
-                    onClick={() => setSource(entry.id)}
+                    disabled={importing}
+                    onClick={() => { clearFooter(); setSource(entry.id); }}
                     aria-current={active ? "true" : undefined}
                     className={cn(
-                      "flex shrink-0 items-center gap-3 rounded-lg px-2.5 py-2 text-left transition-colors",
+                      "flex shrink-0 items-center gap-1.5 rounded-lg px-2 py-2 text-left transition-colors md:gap-3 md:px-2.5",
                       active
                         ? "bg-primary/10 text-foreground"
                         : "text-muted-foreground hover:bg-muted hover:text-foreground"
@@ -224,7 +259,7 @@ export function ImagePicker({
                       className={cn("h-4 w-4 shrink-0", active && "text-primary")}
                     />
                     <span className="min-w-0">
-                      <span className="block text-sm font-medium">{entry.label}</span>
+                      <span className="block text-xs font-medium md:text-sm">{entry.label}</span>
                       <span className="hidden text-[11px] text-muted-foreground md:block">
                         {entry.hint}
                       </span>
@@ -238,7 +273,7 @@ export function ImagePicker({
           {/* ─── Contenu ───────────────────────────── */}
           <div className="flex min-h-0 min-w-0 flex-1 flex-col">
             <div className="flex items-center justify-between gap-2 px-4 pt-3 md:hidden">
-              <DialogTitle className="text-base">Image de départ</DialogTitle>
+              <span aria-hidden className="text-base font-semibold">{title}</span>
             </div>
             <Button
               variant="ghost"
@@ -260,22 +295,27 @@ export function ImagePicker({
               <LibraryBrowser
                 selected={selected}
                 onToggle={toggle}
+                onAdd={startAdding}
                 onRemoved={(key) => setSelected((current) => current.filter((tile) => tile.key !== key))}
               />
             )}
             {source === "device" && (
-              <DevicePane maxSelection={maxSelection} onPick={finish} />
+              <DevicePane maxSelection={limit} onPick={finish} />
             )}
             {source === "link" && <LinkPane onPick={finish} />}
           </div>
         </div>
 
-        {browsing && (
-          <footer className="flex items-center justify-between gap-3 border-t bg-muted/30 px-4 py-3">
+        {(browsing || adding) && (
+          <footer className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t bg-muted/30 px-4 py-3">
             <div className="flex min-w-0 items-center gap-2">
-              {selected.length === 0 ? (
+              {!browsing || selected.length === 0 ? (
                 <span className="text-xs text-muted-foreground">
-                  Cliquez sur une image pour la sélectionner.
+                  {adding
+                    ? "Choisissez l’image à enregistrer."
+                    : source === "references"
+                      ? "Vous pouvez enregistrer une image sans la joindre au prompt."
+                      : "Cliquez sur une image pour la sélectionner."}
                 </span>
               ) : (
                 <>
@@ -291,31 +331,36 @@ export function ImagePicker({
                     ))}
                   </div>
                   <span className="shrink-0 text-xs text-muted-foreground">
-                    {selected.length} sur {maxSelection}
+                    {selected.length} sur {limit}
                   </span>
                 </>
               )}
               <ActionStatus state={footer.state} className="ml-1" />
             </div>
-            <div className="flex shrink-0 gap-2">
-              <Button variant="ghost" size="sm" onClick={() => onOpenChange(false)}>
-                Annuler
+            <div className="ml-auto flex min-w-0 flex-wrap justify-end gap-2">
+              <Button variant="ghost" size="sm" disabled={importing} onClick={() => adding ? returnToLibrary() : onOpenChange(false)}>
+                {adding ? "Retour à mes références" : "Annuler"}
               </Button>
-              <Button
-                size="sm"
-                disabled={!selected.length || importing}
-                onClick={confirmTiles}
-                className="gap-2"
-              >
-                {importing ? (
-                  <Spinner className="h-3.5 w-3.5" />
-                ) : (
-                  <Check className="h-3.5 w-3.5" />
-                )}
-                Joindre
-              </Button>
+              {canSaveSelection && (
+                <Button variant="outline" size="sm" disabled={importing} onClick={() => confirmTiles(true)}>
+                  <BookmarkPlus /> Enregistrer comme référence
+                </Button>
+              )}
+              {browsing && (
+                <Button size="sm" disabled={!selected.length || importing} onClick={() => confirmTiles()}>
+                  {importing ? <Spinner className="h-3.5 w-3.5" /> : <Check className="h-3.5 w-3.5" />}
+                  {adding ? "Continuer" : "Joindre"}
+                </Button>
+              )}
             </div>
           </footer>
+        )}
+        {draft && (
+          <SaveReferenceDialog
+            reference={draft}
+            onClose={() => setDraft(null)}
+            onSaved={returnToLibrary}
+          />
         )}
       </DialogContent>
     </Dialog>
@@ -663,13 +708,30 @@ function StudioBrowser({
 
 // ─── Bibliothèque de références ──────────────────────────────────
 
+function libraryTile(entry: LibraryReference): Tile {
+  const url = referenceUrl(entry.file);
+  const info = REFERENCE_ROLE_INFO[entry.role];
+  return {
+    key: `library:${entry.id}`,
+    thumbnail: url,
+    source: url,
+    name: entry.name,
+    caption: `${entry.name} · ${info.hint}`,
+    createdAt: entry.createdAt,
+    role: entry.role,
+    badge: info.label,
+  };
+}
+
 function LibraryBrowser({
   selected,
   onToggle,
+  onAdd,
   onRemoved,
 }: {
   selected: Tile[];
   onToggle: (tile: Tile) => void;
+  onAdd: () => void;
   onRemoved: (key: string) => void;
 }) {
   const [query, setQuery] = useState("");
@@ -691,16 +753,7 @@ function LibraryBrowser({
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
     return (entries ?? [])
       .filter((entry) => words.every((word) => entry.name.toLowerCase().includes(word)))
-      .map<Tile>((entry) => ({
-        key: `library:${entry.id}`,
-        thumbnail: referenceUrl(entry.file),
-        source: referenceUrl(entry.file),
-        name: entry.name,
-        caption: `${entry.name} · ${REFERENCE_ROLE_INFO[entry.role].hint}`,
-        createdAt: entry.createdAt,
-        role: entry.role,
-        badge: REFERENCE_ROLE_INFO[entry.role].label,
-      }));
+      .map(libraryTile);
   }, [entries, query]);
 
   const remove = async (tile: Tile) => {
@@ -717,16 +770,20 @@ function LibraryBrowser({
 
   return (
     <>
-      <div className="border-b px-4 py-3">
-        <div className="relative max-w-sm">
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 border-b px-4 py-3 md:pr-14">
+        <div className="relative min-w-0 max-w-sm flex-[1_1_12rem]">
           <Search className="pointer-events-none absolute top-1/2 left-2.5 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Rechercher une référence"
+            aria-label="Rechercher une référence"
             className="h-8 pl-8 text-sm"
           />
         </div>
+        <Button size="sm" onClick={onAdd}>
+          <BookmarkPlus /> Ajouter une référence
+        </Button>
       </div>
       <TileGrid
         tiles={tiles}
@@ -735,10 +792,10 @@ function LibraryBrowser({
         loading={entries === null}
         hasMore={false}
         onLoadMore={() => undefined}
-        summary={entries === null ? null : `${tiles.length} référence(s)`}
+        summary={entries === null ? null : `${tiles.length} référence${tiles.length > 1 ? "s" : ""}`}
         emptyLabel={
           entries && entries.length === 0
-            ? "Aucune référence enregistrée. Dans le compositeur, le menu du rôle d’une image propose « Enregistrer dans mes références »."
+            ? "Ajoutez une image pour la réutiliser dans vos prochaines générations."
             : "Aucune référence ne correspond à cette recherche."
         }
         error={loadError}
@@ -817,7 +874,7 @@ function TileGrid({
       );
     }
     return (
-      <div className="flex flex-1 flex-col items-center justify-center gap-2 p-8 text-center text-sm text-muted-foreground">
+      <div className="flex min-h-0 flex-1 flex-col items-center justify-center-safe gap-2 overflow-y-auto p-8 text-center text-sm text-muted-foreground">
         <ImageOff className="h-8 w-8 opacity-40" />
         {emptyLabel}
       </div>
@@ -848,6 +905,7 @@ function TileGrid({
                   type="button"
                   onClick={() => onToggle(tile)}
                   aria-pressed={isSelected}
+                  aria-label={tile.name}
                   title={tile.caption}
                   className={cn(
                     "group relative h-28 w-28 shrink-0 overflow-hidden rounded-lg bg-muted outline-none sm:h-32 sm:w-32",
@@ -880,7 +938,7 @@ function TileGrid({
                       onRemove && "pr-9"
                     )}
                   >
-                    <span className="line-clamp-2">{tile.caption}</span>
+                    <span className="line-clamp-2 wrap-anywhere">{tile.caption}</span>
                     <span className="mt-0.5 block opacity-70">
                       {new Date(tile.createdAt).toLocaleTimeString("fr-FR", {
                         hour: "2-digit",
@@ -998,7 +1056,7 @@ function DevicePane({
   };
 
   return (
-    <div className="flex flex-1 flex-col p-4 md:p-6">
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-4 md:p-6">
       <input
         ref={input}
         type="file"
@@ -1037,8 +1095,7 @@ function DevicePane({
             Déposez une image ici ou cliquez pour parcourir
           </span>
           <span className="mt-1 block text-xs text-muted-foreground">
-            PNG, JPEG, WebP. Vous pouvez aussi coller une image
-            (Ctrl + V) directement dans le studio.
+            PNG, JPEG, WebP ou GIF
           </span>
         </span>
       </button>
@@ -1070,7 +1127,7 @@ function LinkPane({ onPick }: { onPick: (images: PickedImage[]) => void }) {
 
   return (
     <form
-      className="flex flex-1 flex-col justify-center gap-4 p-6 md:px-12"
+      className="flex min-h-0 flex-1 flex-col justify-center-safe gap-4 overflow-y-auto p-6 md:px-12"
       onSubmit={(event) => {
         event.preventDefault();
         void submit();

@@ -23,15 +23,8 @@ import {
   Workflow,
   X,
 } from "lucide-react";
-import { FormStatus, errorMessage, useFeedback, type Feedback } from "@/components/feedback";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { FormStatus, type Feedback } from "@/components/feedback";
+import { SaveReferenceDialog } from "./save-reference-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Kbd, KbdGroup } from "@/components/ui/kbd";
@@ -72,7 +65,6 @@ import {
   type Collection,
   type ModelAvailability,
   type Pipeline,
-  callModule,
 } from "../lib/client";
 import type { PickedImage, PickerSource } from "./image-picker";
 import { REFERENCE_ROLES, REFERENCE_ROLE_INFO, rolesFromPrompt, type ReferenceRole } from "../lib/reference-roles";
@@ -81,8 +73,6 @@ export interface ComposerReference extends PickedImage {
   /** Identifiant local, stable pour les animations du plateau. */
   id: string;
   role: ReferenceRole;
-  /** Déjà enregistrée dans la bibliothèque de références. */
-  saved?: boolean;
 }
 
 export interface ComposerState {
@@ -425,6 +415,10 @@ function ImageSourceMenu({
           <Sparkles className="mr-2 h-4 w-4" />
           Depuis le studio
         </DropdownMenuItem>
+        <DropdownMenuItem onClick={() => onOpenPicker("references")}>
+          <Bookmark className="mr-2 h-4 w-4" />
+          Mes références
+        </DropdownMenuItem>
         <DropdownMenuItem onClick={() => onOpenPicker("device")}>
           <HardDrive className="mr-2 h-4 w-4" />
           Depuis l&apos;ordinateur
@@ -536,15 +530,17 @@ function ReferenceTray({
         </button>
       )}
     </div>
-    <SaveReferenceDialog
-      reference={saving}
-      onClose={() => setSaving(null)}
-      onSaved={(saved) =>
-        onChange(
-          references.map((entry) => (entry.id === saved.id ? { ...entry, saved: true } : entry))
-        )
-      }
-    />
+    {saving && (
+      <SaveReferenceDialog
+        reference={saving}
+        onClose={() => setSaving(null)}
+        onSaved={() =>
+          onChange(
+            references.map((entry) => (entry.id === saving.id ? { ...entry, saved: true } : entry))
+          )
+        }
+      />
+    )}
     </>
   );
 }
@@ -620,98 +616,6 @@ function RoleMenu({
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
-  );
-}
-
-/** Nom proposé : celui du fichier, sans extension ni préfixe technique. */
-function suggestedName(name: string) {
-  return name.replace(/\.[a-z0-9]+$/i, "").replace(/^(ref|gen)-\d+-/, "").slice(0, 80) || "Référence";
-}
-
-function SaveReferenceDialog({
-  reference,
-  onClose,
-  onSaved,
-}: {
-  reference: ComposerReference | null;
-  onClose: () => void;
-  onSaved: (reference: ComposerReference) => void;
-}) {
-  const [name, setName] = useState("");
-  const [busy, setBusy] = useState(false);
-  const feedback = useFeedback();
-  const clearFeedback = feedback.clear;
-
-  useEffect(() => {
-    if (reference) {
-      setName(suggestedName(reference.name));
-      clearFeedback();
-    }
-  }, [reference, clearFeedback]);
-
-  const save = async (event: React.FormEvent) => {
-    event.preventDefault();
-    if (!reference) return;
-    setBusy(true);
-    feedback.clear();
-    try {
-      await callModule("saveReferenceToLibrary", { b64: reference.b64, name, role: reference.role });
-      onSaved(reference);
-      onClose();
-    } catch (error) {
-      feedback.error(errorMessage(error, "La référence n’a pas pu être enregistrée. Réessayez."));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <Dialog open={reference !== null} onOpenChange={(open) => (open ? undefined : onClose())}>
-      <DialogContent className="max-w-[calc(100%-2rem)] sm:max-w-md">
-        <form onSubmit={save} onChange={feedback.clear} className="flex flex-col gap-4">
-          <DialogHeader>
-            <DialogTitle>Enregistrer dans mes références</DialogTitle>
-            <DialogDescription>
-              Elle se retrouve ensuite dans « Mes références », avec son rôle :{" "}
-              {reference ? REFERENCE_ROLE_INFO[reference.role].label.toLowerCase() : ""}.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="flex min-w-0 items-center gap-3">
-            {reference ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={reference.dataUrl}
-                alt=""
-                className="size-16 shrink-0 rounded-lg border object-cover"
-              />
-            ) : null}
-            <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-              <label htmlFor="reference-name" className="text-sm font-medium">
-                Nom
-              </label>
-              <Input
-                id="reference-name"
-                value={name}
-                maxLength={80}
-                onChange={(event) => setName(event.target.value)}
-                placeholder="Personnage principal, palette d’automne…"
-              />
-            </div>
-          </div>
-          <div>
-            <FormStatus state={feedback.state} className="pb-3" />
-            <DialogFooter>
-              <Button type="button" variant="outline" onClick={onClose}>
-                Annuler
-              </Button>
-              <Button type="submit" loading={busy} disabled={!name.trim()}>
-                <Bookmark /> Enregistrer
-              </Button>
-            </DialogFooter>
-          </div>
-        </form>
-      </DialogContent>
-    </Dialog>
   );
 }
 

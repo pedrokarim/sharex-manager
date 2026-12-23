@@ -7,6 +7,9 @@ politique complète se trouve dans [`docs/versioning.md`](docs/versioning.md).
 
 ### Added
 
+- Dans AI Image Gen, « Mes références » permet d’ajouter une image et de choisir
+  son rôle sans la joindre au prompt. On peut aussi enregistrer une image
+  sélectionnée dans les uploads ou le Studio.
 - Scan Studio : dépôt d’un export de chapitre, le ZIP que l’extension
   SorryIDHMoney prépare dans le navigateur quand un site refuse l’adresse du
   serveur. Le bouton « Déposer un export » de la bibliothèque, un ZIP glissé
