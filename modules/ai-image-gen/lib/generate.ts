@@ -17,6 +17,7 @@ import {
   type EngineConfig,
 } from "./engines/registry";
 import type { GenerateRequest, LogLine } from "./engines/types";
+import { loadPipelineReferences } from "./reference-library";
 import {
   DATA_DIR,
   IMAGES_DIR,
@@ -103,6 +104,7 @@ function collectionReferences(collectionId?: string) {
 }
 
 export interface RunOptions {
+  referenceIds?: string[];
   onProgress?: (line: LogLine) => void;
   signal?: AbortSignal;
 }
@@ -136,7 +138,11 @@ export async function runGeneration(
       : model.qualities?.[0]?.value;
   const count = Math.max(1, Math.min(request.n ?? 1, 10));
 
-  const provided = (request.references ?? []).map(loadReference);
+  // Les images jointes manuellement gardent les numéros employés dans le prompt.
+  const provided = [
+    ...(request.references ?? []).map(loadReference),
+    ...loadPipelineReferences(options.referenceIds),
+  ];
   const references = [...provided, ...collectionReferences(request.collectionId)];
 
   // Une référence fournie à un modèle qui n'en gère pas serait ignorée en

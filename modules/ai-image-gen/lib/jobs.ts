@@ -34,6 +34,7 @@ import {
   type PipelineStep,
 } from "./store";
 import { normalizeReferenceRole, resolveReferenceRoles, type ReferenceRole } from "./reference-roles";
+import { resolveLibraryReferences } from "./reference-library";
 
 /** Travaux conservés dans le journal, terminés compris. */
 const JOB_LIMIT = 60;
@@ -132,7 +133,13 @@ export function enqueueJob(input: EnqueueInput): Job {
     throw new Error("Pipeline introuvable.");
   }
 
-  if ((input.references?.length ?? 0) > MAX_REFERENCES) {
+  // Vérifier toutes les étapes avant de lancer le moindre appel payant.
+  for (const step of pipeline?.steps ?? []) {
+    if (step.kind === "generate") resolveLibraryReferences(step.referenceIds);
+  }
+  const first = pipeline?.steps[0];
+  const attached = first?.kind === "generate" ? first.referenceIds?.length ?? 0 : 0;
+  if ((input.references?.length ?? 0) + attached > MAX_REFERENCES) {
     throw new Error(`${MAX_REFERENCES} images de référence au plus.`);
   }
   // Le rôle vient du navigateur : une valeur inconnue devient une inspiration,
@@ -407,6 +414,7 @@ async function executeStep(
   };
 
   const outcome = await runGeneration(request, {
+    referenceIds: step.kind === "generate" ? step.referenceIds : undefined,
     signal: controller.signal,
     onProgress,
   });

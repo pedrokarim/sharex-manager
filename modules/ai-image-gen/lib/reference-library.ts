@@ -8,7 +8,7 @@
 import fs from "fs";
 import path from "path";
 import { decodeImage } from "./image-type";
-import { normalizeReferenceRole, type ReferenceRole } from "./reference-roles";
+import { MAX_PIPELINE_REFERENCES, normalizeReferenceRole, type ReferenceRole } from "./reference-roles";
 import { DATA_DIR, IMAGES_DIR, ensureDataDirs, randomSlug, readJson, writeJson } from "./store";
 
 export const LIBRARY_DIR = path.join(DATA_DIR, "references");
@@ -45,6 +45,31 @@ function cleanName(name: unknown, fallback: string): string {
 
 export function listLibrary(): LibraryReference[] {
   return readLibrary();
+}
+
+/** Un pipeline conserve les identifiants. Seul l'index donne les noms de fichiers. */
+export function resolveLibraryReferences(ids?: string[]): LibraryReference[] {
+  if (ids === undefined) return [];
+  if (!Array.isArray(ids) || ids.length > MAX_PIPELINE_REFERENCES || new Set(ids).size !== ids.length) {
+    throw new Error(`Choisissez au plus ${MAX_PIPELINE_REFERENCES} références distinctes par étape.`);
+  }
+  if (!ids.length) return [];
+  const library = readLibrary();
+  return ids.map((id) => {
+    const entry = library.find((item) => item.id === id);
+    if (!entry || !fs.existsSync(path.join(LIBRARY_DIR, path.basename(entry.file)))) {
+      throw new Error("Une référence du pipeline est introuvable. Remplacez-la ou retirez-la dans Pipelines.");
+    }
+    return entry;
+  });
+}
+
+export function loadPipelineReferences(ids?: string[]) {
+  return resolveLibraryReferences(ids).map((entry) => {
+    const b64 = fs.readFileSync(path.join(LIBRARY_DIR, path.basename(entry.file)), "base64");
+    const { kind } = decodeImage(b64);
+    return { b64, mimeType: kind.mimeType, role: entry.role };
+  });
 }
 
 export function saveToLibrary(input: SaveReferenceInput): LibraryReference {

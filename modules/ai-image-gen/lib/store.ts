@@ -283,6 +283,8 @@ export type PipelineStepKind = "generate" | "variant" | "edit" | "upscale" | "ga
 export interface PipelineStep {
   id: string;
   kind: PipelineStepKind;
+  /** Images de la bibliothèque ajoutées à cette génération. */
+  referenceIds?: string[];
   label?: string;
   /** Prompt de l'étape ; `{prompt}` reprend celui de la demande initiale. */
   prompt?: string;

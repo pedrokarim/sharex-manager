@@ -147,6 +147,7 @@ export type PipelineStepKind =
 export interface PipelineStep {
   id: string;
   kind: PipelineStepKind;
+  referenceIds?: string[];
   label?: string;
   prompt?: string;
   negativePrompt?: string;

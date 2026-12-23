@@ -64,6 +64,7 @@ import {
 import { assertSandboxSetting } from "./lib/engines/sandbox";
 import {
   listLibrary,
+  resolveLibraryReferences,
   removeLibraryEntry,
   saveToLibrary,
   updateLibraryEntry,
@@ -658,6 +659,9 @@ export async function savePipeline(
   // Chaque étape peut lancer une génération payante : un pipeline reste court.
   if (input.steps.length > MAX_PIPELINE_STEPS) {
     throw new Error(`Un pipeline compte ${MAX_PIPELINE_STEPS} étapes au plus.`);
+  }
+  for (const step of input.steps) {
+    if (step.kind === "generate") resolveLibraryReferences(step.referenceIds);
   }
 
   const pipelines = readPipelines();

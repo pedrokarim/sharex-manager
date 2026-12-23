@@ -9,6 +9,9 @@
  * l'ancien rôle « Inspiration », gardé pour l'historique.
  */
 
+/** Les quatre autres places du moteur restent disponibles pour le Studio. */
+export const MAX_PIPELINE_REFERENCES = 4;
+
 export const REFERENCE_ROLES = [
   "auto",
   "reference",

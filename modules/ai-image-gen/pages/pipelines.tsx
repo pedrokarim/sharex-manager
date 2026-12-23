@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
+  Bookmark,
   CircleAlert,
   ImageDown,
   Pencil,
@@ -51,9 +52,12 @@ import {
 } from "@/components/ui/select";
 import type { ModuleConfig } from "@/types/modules";
 import { ModuleShell } from "../components/module-shell";
+import { MAX_PIPELINE_REFERENCES, REFERENCE_ROLE_INFO } from "../lib/reference-roles";
 import {
   callModule,
+  referenceUrl,
   type Catalogue,
+  type LibraryReference,
   type Pipeline,
   type PipelineStep,
   type PipelineStepKind,
@@ -261,8 +265,8 @@ export default function PipelinesPage({}: PipelinesPageProps) {
       {pipelines.length > 0 && (
         <div className="grid gap-4 lg:grid-cols-2">
           {pipelines.map((pipeline) => (
-            <article key={pipeline.id} className="rounded-xl border bg-card p-4">
-              <div className="flex items-start justify-between gap-3">
+            <article key={pipeline.id} className="min-w-0 rounded-xl border bg-card p-4">
+              <div className="flex min-w-0 items-start justify-between gap-3 wrap-anywhere">
                 <div className="min-w-0">
                   <p className="font-medium">{pipeline.name}</p>
                   {pipeline.description && (
@@ -293,11 +297,11 @@ export default function PipelinesPage({}: PipelinesPageProps) {
                 </div>
               </div>
 
-              <ol className="mt-3 space-y-1.5">
+              <ol className="mt-3 min-w-0 space-y-1.5">
                 {pipeline.steps.map((step, index) => (
                   <li
                     key={step.id}
-                    className="flex items-center gap-2 rounded-md bg-muted/50 px-2.5 py-1.5 text-xs"
+                    className="flex min-w-0 items-center gap-2 rounded-md bg-muted/50 px-2.5 py-1.5 text-xs"
                   >
                     <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-background text-[10px] font-medium tabular-nums">
                       {index + 1}
@@ -305,7 +309,7 @@ export default function PipelinesPage({}: PipelinesPageProps) {
                     <StepIcon kind={step.kind} />
                     {/* Le libellé garde sa ligne : sinon le prompt tronqué à côté l'écrase mot par mot. */}
                     <span
-                      className="max-w-[40%] shrink-0 truncate font-medium"
+                      className="min-w-0 max-w-[40%] shrink-0 truncate font-medium"
                       title={step.label || undefined}
                     >
                       {step.label ||
@@ -317,8 +321,15 @@ export default function PipelinesPage({}: PipelinesPageProps) {
                       </Badge>
                     )}
                     {step.prompt && (
-                      <span className="min-w-0 truncate text-muted-foreground">
+                      <span className="min-w-0 flex-1 truncate text-muted-foreground" title={step.prompt}>
                         {step.prompt}
+                      </span>
+                    )}
+                    {step.kind === "generate" && !!step.referenceIds?.length && (
+                      <span className="flex shrink-0 items-center gap-1" title="Références jointes automatiquement">
+                        <Bookmark className="size-3.5" />
+                        {step.referenceIds.length}
+                        <span className="sr-only"> références</span>
                       </span>
                     )}
                   </li>
@@ -358,6 +369,55 @@ function StepIcon({ kind }: { kind: PipelineStepKind }) {
 
 // ─── Éditeur ─────────────────────────────────────────────────────
 
+function StepReferences({
+  library,
+  ids,
+  onChange,
+}: {
+  library: LibraryReference[];
+  ids: string[];
+  onChange: (ids: string[]) => void;
+}) {
+  if (!library.length && !ids.length) return null;
+  const missing = ids.filter((id) => !library.some((entry) => entry.id === id));
+  const remove = (id: string) => onChange(ids.filter((item) => item !== id));
+  return (
+    <fieldset className="min-w-0 space-y-1">
+      <legend className="text-xs font-medium">
+        Mes références ({ids.length}/{MAX_PIPELINE_REFERENCES})
+      </legend>
+      <p className="text-xs text-muted-foreground">
+        Les images cochées seront jointes à chaque exécution de cette étape.
+      </p>
+      <div className="max-h-40 min-w-0 overflow-y-auto">
+        {missing.map((id) => (
+          <Button key={id} size="sm" variant="outline" onClick={() => remove(id)}>
+            Retirer la référence introuvable
+          </Button>
+        ))}
+        {library.map((entry) => {
+          const checked = ids.includes(entry.id);
+          return (
+            <label key={entry.id} className="flex min-w-0 cursor-pointer items-center gap-2 rounded-md p-1 text-xs hover:bg-muted">
+              <input
+                type="checkbox"
+                className="size-4 shrink-0 accent-primary"
+                checked={checked}
+                disabled={!checked && ids.length >= MAX_PIPELINE_REFERENCES}
+                onChange={() => checked ? remove(entry.id) : onChange([...ids, entry.id])}
+              />
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={referenceUrl(entry.file)} alt="" loading="lazy" className="size-8 shrink-0 rounded object-cover" />
+              <span className="min-w-0 flex-1 truncate" title={entry.name}>{entry.name}</span>
+              <span className="shrink-0 text-muted-foreground">{REFERENCE_ROLE_INFO[entry.role].label}</span>
+            </label>
+          );
+        })}
+      </div>
+    </fieldset>
+  );
+}
+
 function PipelineEditor({
   value,
   catalogue,
@@ -370,6 +430,8 @@ function PipelineEditor({
   onSaved: () => Promise<void>;
 }) {
   const [draft, setDraft] = useState<Partial<Pipeline>>({ name: "", steps: [] });
+  const [library, setLibrary] = useState<LibraryReference[] | null>(null);
+  const [libraryError, setLibraryError] = useState(false);
   const [busy, setBusy] = useState(false);
   // Échec de l'enregistrement : au-dessus du bouton, effacé à la saisie. La
   // réussite ferme la fenêtre sur la liste mise à jour.
@@ -377,8 +439,16 @@ function PipelineEditor({
   const clearFeedback = feedback.clear;
 
   useEffect(() => {
-    if (value) setDraft(value);
     clearFeedback();
+    if (!value) return;
+    setDraft(value);
+    setLibrary(null);
+    setLibraryError(false);
+    let active = true;
+    callModule<LibraryReference[]>("listReferenceLibrary")
+      .then((entries) => { if (active) setLibrary(entries); })
+      .catch(() => { if (active) setLibraryError(true); });
+    return () => { active = false; };
   }, [value, clearFeedback]);
 
   const steps = draft.steps ?? [];
@@ -421,7 +491,7 @@ function PipelineEditor({
 
   return (
     <Dialog open={Boolean(value)} onOpenChange={(next) => !next && onClose()}>
-      <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>
             {draft.id ? "Modifier le pipeline" : "Nouveau pipeline"}
@@ -489,22 +559,27 @@ function PipelineEditor({
             </Button>
           </div>
 
+          {libraryError && (
+            <p role="alert" className="text-sm text-destructive">
+              Impossible de charger vos références. Fermez puis rouvrez le pipeline pour réessayer.
+            </p>
+          )}
           {steps.map((step, index) => {
             const kind = STEP_KINDS.find((entry) => entry.value === step.kind);
             const needsPrompt = step.kind !== "upscale" && step.kind !== "gallery";
             return (
-              <div key={step.id} className="space-y-2.5 rounded-lg border p-3">
-                <div className="flex items-center gap-2">
+              <div key={step.id} className="min-w-0 space-y-2.5 rounded-lg border p-3">
+                <div className="flex min-w-0 items-center gap-2">
                   <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-muted text-[11px] font-medium tabular-nums">
                     {index + 1}
                   </span>
                   <Select
                     value={step.kind}
                     onValueChange={(next) =>
-                      patchStep(index, { kind: next as PipelineStepKind })
+                      patchStep(index, { kind: next as PipelineStepKind, referenceIds: undefined })
                     }
                   >
-                    <SelectTrigger className="h-8 flex-1">
+                    <SelectTrigger className="h-8 min-w-0 flex-1">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -570,7 +645,14 @@ function PipelineEditor({
                   />
                 )}
 
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                {step.kind === "generate" && library && (
+                  <StepReferences
+                    library={library}
+                    ids={step.referenceIds ?? []}
+                    onChange={(referenceIds) => patchStep(index, { referenceIds })}
+                  />
+                )}
+                <div className="grid min-w-0 grid-cols-2 gap-2 sm:grid-cols-3">
                   {needsPrompt && (
                     <Field>
                       <FieldLabel className="text-[11px]">Images</FieldLabel>
@@ -600,7 +682,7 @@ function PipelineEditor({
                           })
                         }
                       >
-                        <SelectTrigger className="h-8">
+                        <SelectTrigger className="h-8 w-full min-w-0">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
