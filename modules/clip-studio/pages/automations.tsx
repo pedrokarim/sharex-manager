@@ -402,10 +402,13 @@ export default function AutomationsPage() {
               />
             ) : feeds.length ? (
               visible.map((feed) => (
-                <div key={feed.id} className="flex min-w-0 flex-wrap items-center gap-3 p-4 sm:p-5">
+                <div
+                  key={feed.id}
+                  className="relative isolate flex min-w-0 flex-wrap items-center gap-3 px-4 py-3 transition-colors first:rounded-t-2xl last:rounded-b-2xl hover:bg-muted/50 has-[:focus-visible]:bg-muted/50"
+                >
                   <button
                     onClick={() => open(feed)}
-                    className="flex min-w-0 flex-1 basis-64 items-center gap-3 rounded-lg text-left hover:bg-muted"
+                    className="flex min-w-0 flex-1 basis-64 cursor-pointer items-center gap-3 rounded-[inherit] text-left after:absolute after:inset-0 after:rounded-[inherit] focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring"
                   >
                     <div className="grid min-w-0 flex-1 items-center gap-2 md:grid-cols-3">
                       <div className="min-w-0">
@@ -425,6 +428,7 @@ export default function AutomationsPage() {
                   </button>
                   {admin && (feed.state === "active" || feed.state === "paused") && (
                     <Button
+                      className="relative z-10 disabled:pointer-events-auto"
                       size="sm"
                       variant="outline"
                       disabled={busy}
