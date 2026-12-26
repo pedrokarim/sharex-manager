@@ -875,7 +875,8 @@
       "names": [
         "clone",
         "unshare",
-        "setns"
+        "setns",
+        "chroot"
       ],
       "action": "SCMP_ACT_ALLOW",
       "comment": "Chromium uniquement, pour son bac à sable dans le conteneur sans réseau. Profil Moby seccomp v0.2.3 modifié."

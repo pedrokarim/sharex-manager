@@ -131,8 +131,9 @@ Dans Docker, le service `clip-renderer` fonctionne sans réseau externe. Il n’
 ni aux volumes applicatifs ni aux secrets du service web. Un relais local passe par
 une socket Unix propre à chaque rendu. Le profil de `deploy/clip-renderer/seccomp.json`
 reprend le [profil Moby seccomp v0.2.3](https://github.com/moby/profiles/tree/seccomp/v0.2.3/seccomp),
-sous licence Apache 2.0. Il autorise en plus les appels nécessaires aux espaces de noms
-du bac à sable Chromium dans ce seul conteneur. Le service web garde le profil Docker
+sous licence Apache 2.0. Ce conteneur autorise `clone`, `unshare` et `setns`
+pour les espaces de noms du navigateur, ainsi que `chroot` dans son bac à sable.
+Docker retire toutes les capacités du conteneur. Le service web garde le profil Docker
 par défaut. Docker limite le navigateur à 768 Mio de mémoire et à 1,5 cœur.
 
 Lancer `bun scripts/check-clip-renderer.ts` avec FFmpeg et ffprobe disponibles. L’essai utilise
