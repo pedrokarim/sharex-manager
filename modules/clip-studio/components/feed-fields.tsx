@@ -186,7 +186,7 @@ export function FeedTime({
   );
 }
 
-type AmountProps = { label: string; min: number; max: number; value?: number; money?: boolean; unit?: string } & (
+type AmountProps = { placeholder?: string; label: string; min: number; max: number; value?: number; money?: boolean; unit?: string } & (
   { optional: true; onChange: (value: number | undefined) => void } | { optional?: false; onChange: (value: number) => void }
 );
 export function FeedAmount(props: AmountProps) {
@@ -227,7 +227,7 @@ export function FeedAmount(props: AmountProps) {
         <Input
           id={id}
           className="min-w-0 flex-1 border-0 bg-transparent px-1 text-center tabular-nums shadow-none focus-visible:ring-0 dark:bg-transparent"
-          placeholder={optional ? (money ? "Facultatif" : "Sans limite") : undefined}
+          placeholder={props.placeholder ?? (optional ? (money ? "Facultatif" : "Sans limite") : undefined)}
           inputMode={money ? "decimal" : "numeric"}
           aria-invalid={invalid}
           value={draft ?? (value === -1 ? "" : show(value))}

@@ -19,7 +19,7 @@ export function ScreenHeader({
   description,
   actions,
 }: {
-  back?: { href: string; label: string };
+  back?: { href: string; label: string; onBack?: () => void };
   icon: LucideIcon;
   title: ReactNode;
   /** Titre complet pour l'infobulle quand `title` est coupé. */
@@ -34,7 +34,15 @@ export function ScreenHeader({
           <Tooltip>
             <TooltipTrigger asChild>
               <Button asChild variant="ghost" size="icon" className="mt-1 size-8 shrink-0">
-                <Link href={back.href} aria-label={back.label}>
+                <Link
+                  onClick={(event) => {
+                    if (!back.onBack || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button !== 0) return;
+                    event.preventDefault();
+                    back.onBack();
+                  }}
+                  href={back.href}
+                  aria-label={back.label}
+                >
                   <ArrowLeft className="size-4" />
                 </Link>
               </Button>

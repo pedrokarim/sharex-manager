@@ -3,11 +3,13 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import {
   budgetStatus,
+  alertKey,
   feedSettings,
   routeTitle,
   tooClose,
   editableSlot,
   scheduleKey,
+  windowsFor,
   futureSlots,
   upcoming,
   wallTime,
@@ -33,6 +35,7 @@ import { matchesFeed } from "./feed-checks";
 
 interface Dependencies {
   enabled(): boolean;
+  notify?(feed: Feed, run: FeedRun): Promise<void>;
   search(settings: FeedSettings): Promise<Idea[]>;
   create(request: AssistantRequest & { ideaId: string }): Promise<AssistantJob>;
   job(id: string): AssistantJob | null;
@@ -90,7 +93,17 @@ export function feedService(dir: string, deps: Dependencies) {
     return fs.existsSync(path) ? JSON.parse(fs.readFileSync(path, "utf8")) : undefined;
   }
   function write(feed: Feed) {
+    const notify = deps.notify;
+    const previous = notify && feed.settings.emailAlerts && feed.state !== "stopped" && fs.existsSync(file(feed.id)) ? read(feed.id) : null;
     writeRecord(file(feed.id), feed);
+    if (notify && previous?.settings.emailAlerts) {
+      const seen = new Set(previous.runs.map(alertKey));
+      const incident = feed.runs.find((r) => {
+        const key = alertKey(r);
+        return key && !seen.has(key);
+      });
+      if (incident) void notify(feed, incident).catch(() => console.warn("[clip-studio] Échec du courriel d’alerte"));
+    }
     return feed;
   }
   function list() {
@@ -166,7 +179,11 @@ export function feedService(dir: string, deps: Dependencies) {
               start,
               Math.min(
                 other.settings.limit,
-                Math.max(7, Math.ceil(Math.max(0, at - start) / 86400000 + 2) * other.settings.windows.length),
+                Math.max(
+                  7,
+                  Math.ceil(Math.max(0, at - start) / 86400000 + 2) *
+                    Math.max(...other.settings.days.map((day) => windowsFor(other.settings, day).length)),
+                ),
               ),
             )
           : futureSlots(other, Math.max(start, at - 86400001), 24 + (other.exceptions?.length ?? 0));
@@ -284,7 +301,15 @@ export function feedService(dir: string, deps: Dependencies) {
         run.output = {
           state: "waiting",
           revision: job.projectUpdatedAt ?? 0,
-          policy: { delivery, timing, accountIds, privacy, kids, spacing },
+          policy: {
+            delivery,
+            timing,
+            accountIds,
+            privacy,
+            kids,
+            spacing,
+            channelOptions: feed.settings.channelOptions?.filter((o) => accountIds.includes(o.accountId)),
+          },
         };
       }
     } else {
@@ -508,10 +533,14 @@ export function feedService(dir: string, deps: Dependencies) {
         const job = await deps.create({
           brief: ideaBrief(idea),
           ideaId: idea.id,
-          template: idea.template,
+          template: settings.template ?? idea.template,
           aspect: settings.aspect,
           count: idea.count,
-          targetSeconds: idea.targetSeconds,
+          targetSeconds: settings.targetSeconds ?? idea.targetSeconds,
+          voice: settings.narration ? settings.voice : undefined,
+          voiceSpeed: settings.voiceSpeed,
+          voiceTone: settings.voiceTone,
+          music: settings.music,
           brandKitId: settings.kitId ?? undefined,
           imageSource: settings.imageSource,
           narration: settings.narration,

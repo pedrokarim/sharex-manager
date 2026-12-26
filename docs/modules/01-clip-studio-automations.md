@@ -3,9 +3,23 @@
 ## Première version disponible
 
 Dans Clip Studio, un administrateur ouvre « Automatisations » et choisit les jours du fil.
-Chaque jour retenu reprend les mêmes créneaux, jusqu’à six par jour. Pour trois vidéos par
-semaine, sélectionner trois jours et un créneau. La date de fin et la limite de projets sont
-facultatives. Le fil conserve le fuseau du navigateur utilisé à sa création.
+Par défaut, tous les jours retenus partagent les mêmes créneaux, jusqu’à six par jour.
+Dans « Horaires à modifier », choisir un jour pour lui donner ses propres heures.
+« Reprendre les horaires communs » retire cette exception. Les jours personnalisés
+portent un point dans le calendrier de création. Le fuseau initial est celui du
+navigateur. Le changer conserve les heures locales saisies.
+
+« Simuler sur 30 jours » projette les créneaux à partir du début du fil ou, si le fil
+a déjà commencé, du jour courant. Les coûts sont estimés avant application des plafonds.
+Le calcul signale les départs proches entre fils actifs à horaire programmé, avant
+filtrage des titres. Il ne lance aucune création. Lors d’une modification, les cinq
+premiers créneaux proposés affichent les horaires précédents quand ils changent.
+
+La liste et le planning se filtrent par état et par chaîne. La suspension d’un fil
+depuis la liste conserve les filtres. « Tout mettre en pause » concerne aussi les
+fils masqués. La flèche de retour ramène au fil depuis sa modification, puis à la
+liste ou au planning qui a servi de point de départ. Le bouton précédent du
+navigateur retrouve aussi ces vues.
 
 ### Configurer les étapes du fil
 
@@ -14,6 +28,13 @@ les réglages. Sélectionner un bloc pour modifier ses paramètres. Glisser sa p
 sur un autre bloc ou utiliser les boutons de déplacement au clavier. Le fil conserve
 la disposition à l’enregistrement. Les liens suivent les étapes de production, même
 après un déplacement. « Réorganiser par étape » rétablit la disposition initiale.
+
+Dans « Montage et illustrations », régler la durée et le modèle de montage si le sujet
+ne doit pas les déterminer. La voix peut reprendre celle de la marque. La bibliothèque
+musicale propose un choix par ambiance. Les contrôles de droits restent actifs.
+« Personnaliser les envois automatiques » permet de choisir la visibilité et d’ajouter
+un texte à la description ou à la légende de chaque compte. Les publications manuelles
+gardent les textes de l’export.
 
 Dans « Chaînes », choisir les comptes et, pour chacun, les expressions à rechercher
 ou à exclure du titre du sujet. Une virgule sépare deux expressions. La recherche
@@ -110,6 +131,12 @@ La boîte « À vérifier » regroupe les incidents identiques par fil. Une al
 vidéo concernée. Les lectures restent dans ce navigateur pour le compte connecté.
 « Activer les notifications » demande une autorisation au navigateur. Garder la page
 Automatisations ouverte pour recevoir les nouvelles alertes.
+
+Pour les alertes par courriel, renseigner `CLIP_ALERT_EMAIL` sur le serveur et vérifier
+la configuration SMTP et `AUTH_URL`. Une fois le serveur redémarré, activer les alertes
+dans le calendrier du fil. Les nouveaux incidents et les demandes de relecture donnent
+lieu à un courriel avec un lien vers la vidéo, même si le navigateur est fermé.
+Un échec de messagerie ne bloque pas la production. L’incident reste dans « À vérifier ».
 
 Le planificateur se réveille toutes les quinze secondes sur le serveur et traite une
 production automatique à la fois. Les données résident dans `modules/clip-studio/data/feeds`.

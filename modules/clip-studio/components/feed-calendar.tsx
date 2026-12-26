@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight, CalendarDays, List, Clock3, TriangleAlert } from "lucide-react";
+import { Activity } from "./feed-status";
 import { Button } from "@/components/ui/button";
 import { FeedDate, FeedTime } from "./feed-fields";
 import { FeedConfirmation } from "./feed-confirmation";
@@ -71,22 +72,30 @@ function monday(day: string) {
   return shift(day, -((new Date(day).getUTCDay() + 6) % 7));
 }
 
+type CalendarView = { week?: string; agenda: boolean };
 export function FeedCalendar({
+  calendar,
+  setCalendar,
   feeds,
+  visible,
   stage,
   admin,
   open,
   updated,
 }: {
+  calendar: CalendarView;
+  setCalendar: (state: CalendarView) => void;
   feeds: Feed[];
+  visible: Feed[];
   stage: (run: FeedRun) => string;
   admin: boolean;
   open: (feed: Feed) => void;
   updated: (feed: Feed) => void;
 }) {
   const today = localDate(Date.now(), Intl.DateTimeFormat().resolvedOptions().timeZone);
-  const [week, choose] = useState(monday(today));
-  const [agenda, toggle] = useState(false);
+  const { week = monday(today), agenda } = calendar;
+  const choose = (week: string) => setCalendar({ ...calendar, week });
+  const toggle = (agenda: boolean) => setCalendar({ ...calendar, agenda });
   const [drag, grab] = useState<string>();
   const [over, highlight] = useState<string>();
   const [selected, select] = useState<Entry>();
@@ -94,7 +103,8 @@ export function FeedCalendar({
   const [error, warn] = useState("");
   const [busy, lock] = useState(false);
   const [notice, announce] = useState("");
-  const rows = useMemo(() => entries(feeds, stage), [feeds, stage]);
+  const all = useMemo(() => entries(feeds, stage), [feeds, stage]);
+  const rows = all.filter((row) => visible.includes(row.feed));
   const days = Array.from({ length: 7 }, (_, i) => shift(week, i));
   function edit(entry: Entry, day = entry.day) {
     if (!admin || !entry.editable) {
@@ -135,7 +145,7 @@ export function FeedCalendar({
     const { feed, slot, run, day, label, key } = entry;
     const zone = feed.settings.zone;
     const movable = admin && entry.editable;
-    const conflict = collision(entry, rows);
+    const conflict = collision(entry, all);
     return (
       <button
         key={key}
@@ -162,7 +172,7 @@ export function FeedCalendar({
             {agenda ? dateLabel(day) + " · " : ""}
             {wallStamp(slot.at, zone).slice(11)}
           </strong>
-          <span>{label}</span>
+          <Activity run={run} label={label} />
         </span>
         <span className="grid min-w-0 gap-1">
           <strong className="min-w-0">{feed.settings.name}</strong>

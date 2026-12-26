@@ -1,7 +1,9 @@
 import { formatInTimeZone, fromZonedTime } from "date-fns-tz";
 import { z } from "zod";
 import { IMAGE_SOURCE_MODES } from "./image-search-types";
-import { IDEA_ASPECTS } from "./idea-types";
+import { isVoiceId, maxTargetSeconds, MIN_TARGET_SECONDS, SPEED_LIMITS, TONE_IDS } from "./voice-settings";
+import { MOODS } from "./music-moods";
+import { IDEA_ASPECTS, IDEA_TEMPLATES } from "./idea-types";
 import type { AssistantJob } from "./assistant";
 import type { AccountSummary } from "@/lib/connections/types";
 
@@ -14,6 +16,11 @@ const terms = (value: string) =>
     .map((word) => word.trim().normalize("NFC").toLowerCase())
     .filter(Boolean);
 const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
+const windowsSchema = z
+  .array(z.object({ from: clock, to: clock }))
+  .min(1)
+  .max(6)
+  .refine((items) => items.every((w, i) => w.from <= w.to && (!i || items[i - 1].to < w.from)));
 export const feedSettings = z
   .object({
     name: z.string().trim().min(1).max(80),
@@ -82,10 +89,25 @@ export const feedSettings = z
       .min(1)
       .max(7)
       .refine((days) => new Set(days).size === days.length),
-    windows: z
-      .array(z.object({ from: clock, to: clock }))
-      .min(1)
-      .max(6),
+    emailAlerts: z.boolean().optional(),
+    windows: windowsSchema,
+    overrides: z.record(z.string().regex(/^[0-6]$/), windowsSchema).optional(),
+    template: z.enum(IDEA_TEMPLATES).optional(),
+    targetSeconds: z.number().int().min(MIN_TARGET_SECONDS).optional(),
+    voice: z.string().refine(isVoiceId).optional(),
+    voiceSpeed: z.number().min(SPEED_LIMITS.min).max(SPEED_LIMITS.max).optional(),
+    voiceTone: z.enum(TONE_IDS).optional(),
+    music: z.enum(["auto", ...MOODS]).optional(),
+    channelOptions: z
+      .array(
+        z.object({
+          accountId: z.string().min(1).max(128),
+          suffix: z.string().trim().max(500),
+          privacy: z.enum(["private", "public"]).optional(),
+        }),
+      )
+      .max(20)
+      .optional(),
     lead: z.number().int().min(0).max(1440),
     seed: z.number().int().min(0).max(2147483647),
   })
@@ -96,7 +118,14 @@ export const feedSettings = z
   )
   .refine((s) => !s.ceilingCents || !!s.estimateCents)
   .refine((s) => s.delivery !== "automatic" || (s.accountIds.length > 0 && (!s.news || s.webSearch)))
-  .refine((s) => (!s.end || s.end >= s.start) && s.windows.every((w, i) => w.from <= w.to && (!i || s.windows[i - 1].to < w.from)));
+  .refine((s) => !s.targetSeconds || s.targetSeconds <= maxTargetSeconds(s.aspect))
+  .refine(
+    (s) =>
+      !s.channelOptions ||
+      (new Set(s.channelOptions.map((o) => o.accountId)).size === s.channelOptions.length &&
+        s.channelOptions.every((o) => s.accountIds.includes(o.accountId))),
+  )
+  .refine((s) => !s.end || s.end >= s.start);
 
 export type FeedSettings = z.infer<typeof feedSettings>;
 export function routeTitle(settings: FeedSettings, title: string) {
@@ -122,7 +151,7 @@ export type FeedOutput = {
   exportId?: string;
   revision: number;
   postRevision?: number;
-  policy: Pick<FeedSettings, "delivery" | "timing" | "accountIds" | "privacy" | "kids" | "spacing">;
+  policy: Pick<FeedSettings, "delivery" | "timing" | "accountIds" | "privacy" | "kids" | "spacing" | "channelOptions">;
   accounts?: { id: string; name: string; state: string; jobId?: string; cost?: { currency: string; amount: number }; note?: string }[];
 };
 export type FeedRun = Slot & {
@@ -177,6 +206,18 @@ export function tooClose(a: SchedulePolicy, at: number, b: SchedulePolicy, other
     Math.abs(at - other) < Math.max(a.spacing, b.spacing) * 60000 &&
     a.accountIds.some((id) => b.accountIds.includes(id))
   );
+}
+export function alertKey(run: FeedRun) {
+  const status = run.output?.state ?? run.state;
+  return run.warning || ["error", "review", "blocked"].includes(status) ? [run.at, status, run.warning ?? ""].join("/") : undefined;
+}
+export function queuedState(state: string) {
+  return state === "waiting-quota" || state === "waiting-credits" || state === "queued" ? state : undefined;
+}
+export function deliveryWait(run: FeedRun) {
+  const out = run.output;
+  if (out?.state !== "sending" || out.accounts?.some((a) => ["uploading", "processing"].includes(a.state))) return;
+  return out.accounts?.map((a) => queuedState(a.state)).find(Boolean);
 }
 export function pendingOutput(run: FeedRun) {
   return !!run.output && ["waiting", "rendering", "scheduled", "sending"].includes(run.output.state);
@@ -247,7 +288,9 @@ export function fixedSlot(s: FeedSettings, at: number) {
 }
 export const cursor = (feed: Feed) => feed.runs[0]?.reservedAt ?? feed.runs[0]?.at ?? 0;
 
-export const scheduleKey = (s: FeedSettings) => JSON.stringify([s.days, s.windows, s.zone, s.seed, s.start, s.end, s.limit]);
+export const windowsFor = (s: FeedSettings, day: number) => s.overrides?.[day] ?? s.windows;
+export const scheduleKey = (s: FeedSettings) =>
+  JSON.stringify([s.days, s.days.map((day) => windowsFor(s, day)), s.zone, s.seed, s.start, s.end, s.limit]);
 export function futureSlots(feed: Feed, after: number, count: number): Slot[] {
   const remaining = (feed.settings.limit ?? Infinity) - feed.completed;
   if (remaining <= 0 || count <= 0) return [];
@@ -259,6 +302,35 @@ export function futureSlots(feed: Feed, after: number, count: number): Slot[] {
     .slice(0, Math.max(0, remaining - moved.length));
   return [...ordinary, ...moved].sort((a, b) => a.at - b.at).slice(0, Math.min(count, remaining));
 }
+export function forecastSlots(feed: Feed, others: Feed[], now: number) {
+  const s = feed.settings;
+  const today = localDate(now, s.zone);
+  const start = s.start > today ? s.start : today;
+  const end = new Date(Date.parse(start) + 29 * 86400000).toISOString().slice(0, 10);
+  const horizon = (f: Feed) => {
+    const other = f.id !== feed.id;
+    const until = other ? new Date(Date.parse(end) + 3 * 86400000).toISOString().slice(0, 10) : end;
+    const from = other ? Math.max(now, Date.parse(start) - 2 * 86400000) : now;
+    const settings = { ...f.settings, end: f.settings.end && f.settings.end < until ? f.settings.end : until };
+    return futureSlots({ ...f, settings }, Math.max(cursor(f), from), 36 * 6).filter(
+      (slot) => localDate(slot.at, f.settings.zone) <= until,
+    );
+  };
+  const slots = horizon(feed);
+  const candidates = others
+    .filter(
+      (other) =>
+        other.id !== feed.id && other.state === "active" && other.settings.timing === "scheduled" && tooClose(s, 0, other.settings, 0),
+    )
+    .flatMap((other) => horizon(other).map((slot) => ({ at: slot.at, policy: other.settings })));
+  return slots.map((slot) => ({
+    slot,
+    conflict:
+      s.timing === "scheduled" &&
+      (candidates.some((c) => tooClose(s, slot.at, c.policy, c.at)) ||
+        slots.some((other) => other !== slot && tooClose(s, slot.at, s, other.at))),
+  }));
+}
 export function upcoming(feed: Feed) {
   if (!feed.next) return [];
   const slots = futureSlots(feed, feed.next.at - 1, 7 + (feed.exceptions?.length ?? 0));
@@ -268,7 +340,7 @@ export function upcoming(feed: Feed) {
 
 export function planSlots(settings: FeedSettings, after: number, count = 5): Slot[] {
   if (count <= 0) return [];
-  const { start, end, zone, days, windows, seed } = settings;
+  const { start, end, zone, days, seed } = settings;
   const today = localDate(after, zone);
   const day = new Date(Math.max(Date.parse(today), Date.parse(start)));
   const slots: Slot[] = [];
@@ -276,7 +348,7 @@ export function planSlots(settings: FeedSettings, after: number, count = 5): Slo
     const date = day.toISOString().slice(0, 10);
     if (end && date > end) break;
     if (!days.includes(day.getUTCDay())) continue;
-    for (const { from, to } of windows) {
+    for (const { from, to } of windowsFor(settings, day.getUTCDay())) {
       const first = minutes(from);
       const minute = first + Math.floor(fraction([seed, date, from, to].join("/")) * (minutes(to) - first + 1));
       const stamp = date + "T" + clockTime(minute);

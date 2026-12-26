@@ -4,6 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   budgetStatus,
+  forecastSlots,
+  deliveryWait,
+  scheduleKey,
   upcoming,
   wallTime,
   routeTitle,
@@ -48,6 +51,70 @@ const base: FeedSettings = {
 };
 const now = Date.parse("2027-01-04T11:00:00Z");
 describe("Planning des fils", () => {
+  it("applique les horaires personnalisés au seul jour choisi dans le fuseau du fil", () => {
+    const settings = feedSettings.parse({
+      ...base,
+      zone: "Asia/Tokyo",
+      overrides: {
+        3: [
+          { from: "08:00", to: "08:00" },
+          { from: "20:00", to: "20:00" },
+        ],
+      },
+    });
+    expect(planSlots(settings, now, 3).map((slot) => new Date(slot.at).toISOString())).toEqual([
+      "2027-01-05T23:00:00.000Z",
+      "2027-01-06T11:00:00.000Z",
+      "2027-01-08T05:00:00.000Z",
+    ]);
+    expect(scheduleKey(settings)).not.toBe(scheduleKey({ ...settings, overrides: undefined }));
+    expect(scheduleKey(base)).toBe(scheduleKey({ ...base, overrides: { 1: base.windows } }));
+    for (const overrides of [{ 3: [] }, { 7: base.windows }, { 1: [...base.windows, ...base.windows] }]) {
+      expect(feedSettings.safeParse({ ...base, overrides }).success).toBe(false);
+    }
+  });
+  it("transmet le montage et la narration du fil à la création", async () => {
+    const { service, deps } = setup();
+    const options = { template: "quiz", music: "chill", voice: "siwis", voiceSpeed: 1.15, targetSeconds: 30 };
+    service.save({ ...base, ...options }, undefined, true);
+    await service.tick();
+    expect(deps.create).toHaveBeenCalledWith(expect.objectContaining(options));
+    expect(feedSettings.safeParse({ ...base, targetSeconds: 61 }).success).toBe(false);
+    expect(feedSettings.safeParse({ ...base, channelOptions: [{ accountId: "autre", suffix: "Texte" }] }).success).toBe(false);
+  });
+  it("simule trente jours et signale les départs proches sans réserver de quota", () => {
+    const { service } = setup();
+    const settings = { ...base, delivery: "automatic", webSearch: true, accountIds: ["a"], days: [0, 1, 2, 3, 4, 5, 6] };
+    const feed = service.save(settings);
+    const other = service.save({ ...settings, limit: 1 }, undefined, true);
+    const slots = forecastSlots(feed, [feed, other], now);
+    expect(slots).toHaveLength(30);
+    expect(slots.filter((slot) => slot.conflict)).toHaveLength(1);
+    expect(service.read(feed.id)).toEqual(feed);
+  });
+  it("n’envoie qu’une alerte pour un incident et respecte le choix du fil", async () => {
+    for (const emailAlerts of [true, false]) {
+      const { deps, dir } = setup();
+      const notify = vi.fn(async () => {});
+      deps.search.mockRejectedValue(new Error("Service indisponible"));
+      const service = feedService(dir, { ...deps, notify });
+      const feed = service.save({ ...base, emailAlerts }, undefined, true);
+      await service.tick();
+      service.command(feed.id, "pause");
+      expect(notify).toHaveBeenCalledTimes(emailAlerts ? 1 : 0);
+    }
+  });
+  it("distingue un quota en attente d’un transfert en cours", () => {
+    const wait = (states: string[]) =>
+      deliveryWait({
+        state: "done",
+        at: now,
+        prepare: now,
+        output: { state: "sending", revision: 0, policy: base, accounts: states.map((state) => ({ id: state, name: state, state })) },
+      });
+    expect(wait(["done", "waiting-quota"])).toBe("waiting-quota");
+    expect(wait(["uploading", "waiting-credits"])).toBeUndefined();
+  });
   it("inclut le dernier jour et prépare la veille", () => {
     const slots = planSlots({ ...base, lead: 900, end: "2027-01-06" }, now);
     expect(slots.map((s) => new Date(s.at).toISOString())).toEqual(["2027-01-04T13:00:00.000Z", "2027-01-06T13:00:00.000Z"]);

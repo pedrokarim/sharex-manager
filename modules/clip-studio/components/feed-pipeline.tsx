@@ -2,7 +2,7 @@
 
 import { useLayoutEffect, useRef, useState } from "react";
 import { CheckCircle2, CircleAlert, CircleDashed, LoaderCircle, SkipForward, Radio } from "lucide-react";
-import type { FeedRun } from "../lib/feed-plan";
+import { deliveryWait, queuedState, type FeedRun } from "../lib/feed-plan";
 import { JOB_LABELS } from "../lib/post-types";
 
 const states = { pending: "En attente", running: "En cours", done: "Terminé", error: "À vérifier", skipped: "Ignoré" };
@@ -11,6 +11,7 @@ type Node = { label: string; state: keyof typeof states; detail?: string; status
 
 function nodesFor(run: FeedRun) {
   const out = run.output;
+  const wait = deliveryWait(run);
   const nodes: Node[] = [
     {
       label: "Sujet",
@@ -34,8 +35,8 @@ function nodesFor(run: FeedRun) {
     });
     nodes.push({
       label: "Diffusion",
-      state: out.state === "sent" ? "done" : out.state === "blocked" ? "error" : out.state === "sending" ? "running" : "pending",
-      status: out.state === "review" ? "À valider" : out.state === "scheduled" ? "Programmée" : undefined,
+      state: out.state === "sent" ? "done" : out.state === "blocked" ? "error" : out.state === "sending" && !wait ? "running" : "pending",
+      status: wait ? JOB_LABELS[wait] : out.state === "review" ? "À valider" : out.state === "scheduled" ? "Programmée" : undefined,
       detail: run.trial
         ? "Essai sans envoi automatique"
         : (run.note ??
@@ -58,13 +59,14 @@ function nodesFor(run: FeedRun) {
       nodes.push({
         label: account?.name ?? id,
         branch: true,
-        state: !account
-          ? "pending"
-          : account.state === "done"
-            ? "done"
-            : ["failed", "cancelled"].includes(account.state)
-              ? "error"
-              : "running",
+        state:
+          !account || queuedState(account.state)
+            ? "pending"
+            : account.state === "done"
+              ? "done"
+              : ["failed", "cancelled"].includes(account.state)
+                ? "error"
+                : "running",
         status: account && JOB_LABELS[account.state as keyof typeof JOB_LABELS],
         detail: account?.note ?? account?.jobId ?? id,
       });
@@ -92,7 +94,8 @@ export function FeedPipeline({ run }: { run: FeedRun }) {
   useLayoutEffect(() => {
     const box = root.current!;
     function draw() {
-      const count = Math.max(1, Math.min(4, Math.floor((box.clientWidth + 28) / 178)));
+      const width = box.clientWidth - parseFloat(getComputedStyle(box).paddingLeft) - parseFloat(getComputedStyle(box).paddingRight);
+      const count = Math.max(1, Math.min(4, Math.floor((width + 28) / 178)));
       if (count !== columns) {
         setColumns(count);
         return;
@@ -119,7 +122,11 @@ export function FeedPipeline({ run }: { run: FeedRun }) {
     observer.observe(box);
     box.querySelectorAll("button").forEach((el) => observer.observe(el));
     draw();
-    return () => observer.disconnect();
+    window.addEventListener("resize", draw);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", draw);
+    };
   }, [columns, fork, nodes.length]);
   return (
     <div className="min-w-0 rounded-xl bg-muted/40 p-2">
@@ -167,7 +174,7 @@ export function FeedPipeline({ run }: { run: FeedRun }) {
                         : "")
                   }
                 />
-                {status ?? states[state]}
+                <span className="min-w-0">{status ?? states[state]}</span>
               </span>
             </button>
           );

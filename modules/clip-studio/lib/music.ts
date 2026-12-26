@@ -14,6 +14,7 @@
  * l'auteur pour CC BY).
  */
 
+import { MOODS } from "./music-moods";
 import fs from "fs";
 import path from "path";
 import { ensureResource, resourcePath, resourceState, type ResourceSpec, type ResourceState } from "./resources";
@@ -32,7 +33,7 @@ const USER_AGENT = "ShareX-Manager/clip-studio (https://github.com/pedrokarim/sh
 /** En-tête `user-agent` des appels à Openverse, repris par les contrôles des droits. */
 export const MUSIC_USER_AGENT = USER_AGENT;
 
-export const MOODS = ["energetic", "happy", "chill", "epic", "suspense", "inspiring", "funky", "ambient"] as const;
+export { MOODS };
 export type Mood = (typeof MOODS)[number];
 
 export interface MusicTrack {

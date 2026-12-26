@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Bell, BellOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import type { Feed, FeedRun } from "../lib/feed-plan";
+import { alertKey, type Feed, type FeedRun } from "../lib/feed-plan";
 import { FeedSummary } from "./feed-fields";
 import { feedTime } from "./feed-form";
 
@@ -14,11 +14,12 @@ function collect(feeds: Feed[], stage: (run: FeedRun) => string) {
     if (feed.state === "stopped") continue;
     for (const run of feed.runs) {
       const status = run.output?.state ?? run.state;
-      if (!run.warning && !["error", "review", "blocked"].includes(status)) continue;
+      const alert = alertKey(run);
+      if (!alert) continue;
       const message = run.note || stage(run);
       const key = JSON.stringify([feed.id, status, message]);
       const group = groups.get(key) ?? [];
-      group.push({ feed, run, message, id: feed.id + "/" + run.at + "/" + status + "/" + (run.warning ?? "") });
+      group.push({ feed, run, message, id: feed.id + "/" + alert });
       groups.set(key, group);
     }
   }

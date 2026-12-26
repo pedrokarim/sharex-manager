@@ -2,11 +2,11 @@
 
 import { useEffect, useState, useRef } from "react";
 import Link from "next/link";
-import { CalendarDays, ChevronRight, Layers, Plus, Workflow } from "lucide-react";
+import { CalendarDays, Pause, Play, ChevronRight, Layers, Plus, Workflow } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useSession } from "@/lib/auth-client";
 import { ScreenHeader } from "../components/screen-header";
-import { FeedForm, feedTime, weeklyRhythm } from "../components/feed-form";
+import { FeedForm, useTargets, feedTime, weeklyRhythm } from "../components/feed-form";
 import { callModule } from "../lib/client";
 import { FeedInbox } from "../components/feed-inbox";
 import { RunUsage, UsageSummary } from "../components/feed-usage";
@@ -17,29 +17,11 @@ import { FeedPipeline } from "../components/feed-pipeline";
 import { exportHref, publishHref } from "../components/export-card";
 import { canPause, pendingOutput, budgetStatus, type Feed, type FeedCommand, type FeedRun } from "../lib/feed-plan";
 
-const labels = { draft: "Brouillon", active: "Actif", paused: "En pause", stopped: "Arrêté", finished: "Terminé" };
-const stages = {
-  search: "Recherche du sujet",
-  creating: "Montage en cours",
-  done: "Projet prêt",
-  error: "Échec",
-  skipped: "Créneau sauté",
-};
+import { Activity, CurrentActivity, FeedState, labels, stage } from "../components/feed-status";
+import { useFeedNavigation } from "../components/feed-navigation";
+import { FeedSelect } from "../components/feed-select";
+import { Spinner } from "@/components/ui/spinner";
 
-const outputs = {
-  waiting: "En attente du rendu",
-  rendering: "Encodage",
-  review: "À valider",
-  scheduled: "Envoi prévu",
-  sending: "Diffusion en cours",
-  sent: "Diffusion terminée",
-  blocked: "Intervention requise",
-};
-function stage(run: FeedRun) {
-  return run.output
-    ? outputs[run.output.state] + (run.output.state === "rendering" ? " · " + (run.output.progress ?? 0) + " %" : "")
-    : stages[run.state];
-}
 function Progress({ run, zone, control }: { run: FeedRun; zone: string; control?: (action: FeedCommand) => void }) {
   const out = run.output;
   return (
@@ -96,8 +78,23 @@ export default function AutomationsPage() {
   const { data: session } = useSession();
   const admin = session?.user?.role === "admin";
   const [feeds, setFeeds] = useState<Feed[]>();
-  const [view, setView] = useState<"list" | "calendar" | "form" | "detail">("list");
-  const [id, select] = useState<string>();
+  const nav = useFeedNavigation();
+  const { view, id } = nav;
+  const [stateFilter, filterState] = useState("all");
+  const [account, filterAccount] = useState("all");
+  const targets = useTargets();
+  const [calendar, setCalendar] = useState<{ week?: string; agenda: boolean }>({ agenda: false });
+  const accountIds = new Set(feeds?.flatMap((f) => f.settings.accountIds));
+  const accounts = Object.fromEntries(
+    [...accountIds].map((id) => {
+      const a = targets?.accounts.find((a) => a.id === id);
+      return [id, a ? a.displayName + " · " + a.connectorLabel : "Compte " + id];
+    }),
+  );
+  const visible =
+    feeds?.filter(
+      (f) => (stateFilter === "all" || f.state === stateFilter) && (account === "all" || f.settings.accountIds.includes(account)),
+    ) ?? [];
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const version = useRef(0);
@@ -125,19 +122,29 @@ export default function AutomationsPage() {
     };
   }, [view]);
   const selected = feeds?.find((f) => f.id === id);
-  function open(feed?: Feed) {
-    select(feed?.id);
+  useEffect(() => {
+    if (!selected || view !== "detail" || !/^#video-\d+$/.test(location.hash)) return;
+    const panel = document.getElementById(location.hash.slice(1))?.querySelector("details");
+    if (panel) {
+      panel.open = true;
+      panel.scrollIntoView({ block: "start" });
+    }
+  }, [selected?.id, view]);
+  function open(feed: Feed) {
     setError("");
-    setView(feed ? "detail" : "list");
+    nav.detail(feed.id);
   }
+  useEffect(() => setError(""), [view, id]);
   async function change(method: string, ...args: unknown[]) {
     setBusy(true);
     setError("");
     try {
       const updated = await callModule<Feed>(method, ...args);
       version.current++;
-      setFeeds((items) => [updated, ...(items ?? []).filter((f) => f.id !== updated.id)]);
-      open(updated);
+      setFeeds((items) =>
+        items?.some((f) => f.id === updated.id) ? items.map((f) => (f.id === updated.id ? updated : f)) : [updated, ...(items ?? [])],
+      );
+      if (method === "saveFeed") open(updated);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Le fil n’a pas pu être enregistré.");
     } finally {
@@ -194,7 +201,7 @@ export default function AutomationsPage() {
           {active ? "Mettre en pause" : feed.state === "paused" ? "Reprendre" : "Démarrer"}
         </Button>
         {!active && !running && (
-          <Button size="sm" disabled={busy} variant="outline" onClick={() => setView("form")}>
+          <Button size="sm" disabled={busy} variant="outline" onClick={() => nav.edit(feed.id)}>
             Modifier
           </Button>
         )}
@@ -211,22 +218,16 @@ export default function AutomationsPage() {
       <ScreenHeader
         icon={Workflow}
         title={view === "form" ? (selected ? "Modifier le fil" : "Créer un fil") : "Automatisations"}
-        fullTitle="Automatisations"
-        back={{ href: "/m/clip-studio", label: "Accueil de Clip Studio" }}
+        fullTitle={view === "form" ? (id ? "Modifier le fil" : "Créer un fil") : "Automatisations"}
+        back={nav.header}
         description="Programmez la préparation de vos vidéos. Retrouvez chaque montage dans Projets."
         actions={
           view === "form" ? null : view === "detail" ? (
-            <Button variant="outline" onClick={() => open()}>
+            <Button variant="outline" onClick={nav.list}>
               Tous les fils
             </Button>
           ) : admin ? (
-            <Button
-              onClick={() => {
-                select(undefined);
-                setError("");
-                setView("form");
-              }}
-            >
+            <Button onClick={() => nav.edit()}>
               <Plus />
               Créer un fil
             </Button>
@@ -248,20 +249,30 @@ export default function AutomationsPage() {
           visible={view === "list" || view === "calendar"}
         />
       )}
-      {view === "form" ? (
+      {!feeds ? (
+        <p className="flex items-center gap-2">
+          <Spinner />
+          Chargement des fils…
+        </p>
+      ) : view === "form" && (!admin || (selected && !["paused", "draft"].includes(selected.state))) ? (
+        <p role="alert">La modification demande un compte administrateur et un fil en pause ou en brouillon.</p>
+      ) : id && !selected ? (
+        <p role="alert">Ce fil est introuvable.</p>
+      ) : view === "form" ? (
         <FeedForm
+          key={id ?? "new"}
           feed={selected}
+          feeds={feeds}
           busy={busy}
-          close={() => open(selected)}
+          close={nav.back}
+          targets={targets}
           save={(s, start) => void change("saveFeed", s, selected?.id ?? null, start)}
         />
-      ) : !feeds ? (
-        <p>Chargement des fils…</p>
       ) : view === "detail" && selected ? (
         <div className="grid min-w-0 items-start gap-5 xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
           <section className="min-w-0 space-y-4 rounded-2xl border bg-card p-5">
             <p className="text-sm text-muted-foreground">
-              {labels[selected.state]} · Projets terminés : {selected.completed}
+              <FeedState state={selected.state} /> · Projets terminés : {selected.completed}
             </p>
             <h2 className="text-xl font-semibold">{selected.settings.name}</h2>
             <p className="text-sm">{selected.settings.topic}</p>
@@ -271,7 +282,7 @@ export default function AutomationsPage() {
             </p>
             {selected.next && (
               <div className="rounded-xl bg-muted p-4 text-sm">
-                Prochaine préparation
+                <Activity label="Prochaine préparation" />
                 <div className="font-semibold">
                   {selected.next.prepare <= Date.now()
                     ? "En attente de démarrage"
@@ -311,7 +322,9 @@ export default function AutomationsPage() {
                 <div id={"video-" + run.at} key={run.at} className="scroll-mt-20">
                   <details key={run.at} open={i === 0}>
                     <FeedSummary className="py-3 text-sm">
-                      {feedTime(run.at, selected.settings.zone)} · {stage(run)}
+                      <span className="inline-flex min-w-0 flex-wrap items-center gap-2">
+                        {feedTime(run.at, selected.settings.zone)} <Activity run={run} />
+                      </span>
                       {run.trial ? " · Essai" : ""}
                     </FeedSummary>
                     <Progress
@@ -333,11 +346,11 @@ export default function AutomationsPage() {
       ) : (
         <>
           <div className="flex flex-wrap gap-1">
-            <Button size="sm" variant={view === "list" ? "secondary" : "ghost"} onClick={() => setView("list")}>
+            <Button size="sm" variant={view === "list" ? "secondary" : "ghost"} onClick={nav.list}>
               <Layers />
               Fils ({feeds.length})
             </Button>
-            <Button size="sm" variant={view === "calendar" ? "secondary" : "ghost"} onClick={() => setView("calendar")}>
+            <Button size="sm" variant={view === "calendar" ? "secondary" : "ghost"} onClick={nav.planning}>
               <CalendarDays />
               Planning
             </Button>
@@ -352,10 +365,32 @@ export default function AutomationsPage() {
           {!admin && (
             <p className="text-sm text-muted-foreground">Seuls les administrateurs peuvent modifier les fils et lancer des créations.</p>
           )}
+          {feeds.length > 0 && (
+            <div className="grid min-w-0 gap-3 sm:grid-cols-2">
+              <FeedSelect label="État du fil" value={stateFilter} options={{ all: "Tous les états", ...labels }} change={filterState} />
+              <FeedSelect label="Chaîne" value={account} options={{ all: "Toutes les chaînes", ...accounts }} change={filterAccount} />
+            </div>
+          )}
           <div className="min-w-0 divide-y rounded-2xl border bg-card">
-            {view === "calendar" ? (
+            {feeds.length && !visible.length ? (
+              <div className="space-y-3 p-5 text-center">
+                <p>Aucun fil pour ces filtres.</p>
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    filterAccount("all");
+                    filterState("all");
+                  }}
+                >
+                  Effacer les filtres
+                </Button>
+              </div>
+            ) : view === "calendar" ? (
               <FeedCalendar
+                calendar={calendar}
+                setCalendar={setCalendar}
                 feeds={feeds}
+                visible={visible}
                 stage={stage}
                 admin={admin}
                 open={open}
@@ -366,26 +401,49 @@ export default function AutomationsPage() {
                 }}
               />
             ) : feeds.length ? (
-              feeds.map((feed) => (
-                <button
-                  key={feed.id}
-                  onClick={() => open(feed)}
-                  className="flex w-full min-w-0 items-center gap-3 p-5 text-left hover:bg-muted"
-                >
-                  <div className="grid min-w-0 flex-1 items-center gap-2 md:grid-cols-3">
-                    <div className="min-w-0">
-                      <h2 className="font-semibold">{feed.settings.name}</h2>
-                      <p className="text-sm text-muted-foreground">
-                        {labels[feed.state]} · Projets terminés : {feed.completed}
-                      </p>
+              visible.map((feed) => (
+                <div key={feed.id} className="flex min-w-0 flex-wrap items-center gap-3 p-4 sm:p-5">
+                  <button
+                    onClick={() => open(feed)}
+                    className="flex min-w-0 flex-1 basis-64 items-center gap-3 rounded-lg text-left hover:bg-muted"
+                  >
+                    <div className="grid min-w-0 flex-1 items-center gap-2 md:grid-cols-3">
+                      <div className="min-w-0">
+                        <h2 className="font-semibold">{feed.settings.name}</h2>
+                        <p className="text-sm text-muted-foreground">
+                          <FeedState state={feed.state} /> · Projets terminés : {feed.completed}
+                        </p>
+                      </div>
+                      <span className="text-sm">
+                        <CurrentActivity feed={feed} />
+                      </span>
+                      <span className="text-sm tabular-nums">
+                        {feed.next ? "Début " + feedTime(feed.next.prepare, feed.settings.zone) : ""}
+                      </span>
                     </div>
-                    <span className="text-sm">{feed.runs.length ? stage(feed.runs[0]) : "Aucune vidéo créée"}</span>
-                    <span className="text-sm tabular-nums">
-                      {feed.next ? "Début " + feedTime(feed.next.prepare, feed.settings.zone) : ""}
-                    </span>
-                  </div>
-                  <ChevronRight className="size-4 shrink-0" />
-                </button>
+                    <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+                  </button>
+                  {admin && (feed.state === "active" || feed.state === "paused") && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={busy}
+                      onClick={() => void change("controlFeed", feed.id, feed.state === "active" ? "pause" : "start", feed.next?.at)}
+                    >
+                      {feed.state === "active" ? (
+                        <>
+                          <Pause />
+                          Mettre en pause
+                        </>
+                      ) : (
+                        <>
+                          <Play />
+                          Reprendre
+                        </>
+                      )}
+                    </Button>
+                  )}
+                </div>
               ))
             ) : (
               <div className="mx-auto max-w-lg space-y-3 px-5 py-14 text-center">

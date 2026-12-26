@@ -7,6 +7,9 @@
  */
 
 import type { GallerySourceImport, GallerySourceItem, GallerySourcePage, GallerySourceQuery } from "@/types/modules";
+import { isMailConfigured } from "@/lib/email/transporter";
+import { sendMail } from "@/lib/email/send";
+import { createElement } from "react";
 import fs from "fs";
 import path from "path";
 import { randomBytes } from "crypto";
@@ -820,6 +823,7 @@ export async function publishExport(input: ClipPublication) {
 async function queueClip(
   input: ClipPublication,
   automation?: PublishJob["automation"],
+  suffix?: string,
 ): Promise<{ jobs: PublishJobSummary[]; failed: { accountId: string; error: string }[] }> {
   const exportId = String(input?.exportId ?? "");
   const file = await resolveExportFile(exportId);
@@ -863,6 +867,11 @@ async function queueClip(
         hasSubtitles: Boolean(entry.subtitles) && target?.followUps?.subtitles !== false,
       });
       const texts = resolvePostTexts(post, connectorId ?? "");
+      if (automation && suffix) {
+        const { description, caption } = texts;
+        if (description || !caption) texts.description = [description, suffix].filter(Boolean).join("\n\n");
+        if (caption || !description) texts.caption = [caption, suffix].filter(Boolean).join("\n\n");
+      }
       const screen = target?.options && typeof target.options === "object" && !Array.isArray(target.options) ? target.options : {};
       const options = { ...fieldValuesFor(fields, texts, rules), ...screen };
 
@@ -1195,8 +1204,12 @@ const ideaDeps: IdeaDeps = {
   now: () => new Date(),
 };
 
+function alertAddress() {
+  const address = process.env.CLIP_ALERT_EMAIL?.trim();
+  return process.env.AUTH_URL && isMailConfigured() && address && /^[^\s,;<>@]+@[^\s,;<>@]+$/.test(address) ? address : undefined;
+}
 export function getRendererStatus() {
-  return { available: rendererAvailable() };
+  return { available: rendererAvailable(), mail: !!alertAddress() };
 }
 
 async function renderRun(run: FeedRun, signal: AbortSignal, progress: (percent: number) => void) {
@@ -1282,8 +1295,9 @@ async function sendRun(feedId: string, run: FeedRun) {
     try {
       const connector = connectors.find((c) => c.id === account?.connector);
       if (!account || !connector || account.status !== "connected") throw new Error("Compte à reconnecter.");
-      const options = automaticOptions(connector, out.policy);
-      const result = await queueClip({ exportId, targets: [{ accountId: id, options }] }, ticket);
+      const custom = out.policy.channelOptions?.find((o) => o.accountId === id);
+      const options = automaticOptions(connector, { ...out.policy, privacy: custom?.privacy ?? out.policy.privacy });
+      const result = await queueClip({ exportId, targets: [{ accountId: id, options }] }, ticket, custom?.suffix);
       const job = result.jobs[0];
       if (!job) throw new Error(result.failed[0]?.error ?? "Envoi impossible.");
       results.push({ id, name, jobId: job.id, state: job.state });
@@ -1335,6 +1349,21 @@ function refreshRun(run: FeedRun) {
 
 const feeds = feedService(`${DATA_DIR}/feeds`, {
   render: renderRun,
+  notify: async (feed, run) => {
+    const to = alertAddress();
+    if (!to) return;
+    const link = new URL("/m/clip-studio/automations", process.env.AUTH_URL);
+    link.searchParams.set("feed", feed.id);
+    link.hash = "video-" + run.at;
+    const action = run.output?.state === "review" ? "Vidéo à relire" : "Intervention requise";
+    await sendMail({
+      to,
+      subject: "Clip Studio · " + action,
+      react: createElement("div", null,
+        createElement("p", null, action + " · " + feed.settings.name),
+        createElement("a", { href: link.href }, "Ouvrir le suivi dans Clip Studio")),
+    });
+  },
   send: sendRun,
   refresh: refreshRun,
   conflict: (settings, at) => settings.accountIds.some((id) => accountConflict(id, at, settings.spacing)),

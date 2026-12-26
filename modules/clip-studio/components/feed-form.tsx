@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { CalendarClock, Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { FeedSummary, FeedAmount, FeedDate, FeedTime } from "./feed-fields";
@@ -25,13 +25,16 @@ import {
   cursor,
   scheduleKey,
   futureSlots,
-  planSlots,
+  windowsFor,
+  forecastSlots,
   type Feed,
   type FeedSettings,
 } from "../lib/feed-plan";
 import { BrandPicker, AspectPicker, ChoiceChip, IMAGE_SOURCE_LABELS, IMAGE_SOURCE_HELP } from "./create-options";
 import { IMAGE_SOURCE_MODES } from "../lib/image-search-types";
 
+import { FeedSelect } from "./feed-select";
+import { MediaSettings, ChannelSettings } from "./feed-options";
 const presets = [
   { name: "Actus anime", topic: "Annonces officielles de nouvelles saisons d’anime en France, sans rumeurs ni spoilers." },
   { name: "Actus gacha", topic: "Nouvelles bannières et mises à jour annoncées par les éditeurs de jeux gacha." },
@@ -77,16 +80,31 @@ function defaults(): FeedSettings {
 }
 
 function RhythmPicker({ settings, patch }: { settings: FeedSettings; patch: (changes: Partial<FeedSettings>) => void }) {
-  const { days, windows } = settings;
+  const { days } = settings;
+  const [chosen, setChosen] = useState("shared");
+  const day = days.includes(Number(chosen)) ? chosen : "shared";
+  const personal = day !== "shared";
+  const windows = personal ? windowsFor(settings, Number(day)) : settings.windows;
+  const zones = useMemo(
+    () =>
+      Object.fromEntries(
+        [...new Set([settings.zone, "UTC", ...Intl.supportedValuesOf("timeZone")])].map((zone) => [zone, zone.replaceAll("_", " ")]),
+      ),
+    [settings.zone],
+  );
+  function update({ windows }: { windows: FeedSettings["windows"] }) {
+    patch(personal ? { overrides: { ...settings.overrides, [day]: windows } } : { windows });
+  }
   const available = [18, 12, 9, 21, 15, 7, ...Array.from({ length: 24 }, (_, i) => i)]
     .map((hour) => clockTime(hour * 60))
     .find((time) => windows.every((w) => time < w.from || time > w.to));
   function change(index: number, from: string, to: string) {
-    patch({ windows: windows.map((w, i) => (i === index ? { from, to } : w)) });
+    update({ windows: windows.map((w, i) => (i === index ? { from, to } : w)) });
   }
   return (
     <fieldset className="min-w-0 space-y-3">
       <legend className="font-semibold">Rythme de création</legend>
+      <FeedSelect label="Fuseau horaire" value={settings.zone} options={zones} change={(zone) => patch({ zone })} />
       <div className="grid grid-cols-7 gap-1">
         {[1, 2, 3, 4, 5, 6, 0].map((day) => (
           <button
@@ -99,10 +117,36 @@ function RhythmPicker({ settings, patch }: { settings: FeedSettings; patch: (cha
             onClick={() => patch({ days: days.includes(day) ? days.filter((d) => d !== day) : [...days, day] })}
           >
             {weekdays[day].slice(0, 3)}
+            {settings.overrides?.[day] && days.includes(day) ? " •" : ""}
           </button>
         ))}
       </div>
       <p className="text-sm text-muted-foreground">{weeklyRhythm(settings)}. Une vidéo par créneau les jours sélectionnés.</p>
+      <FeedSelect
+        label="Horaires à modifier"
+        value={day}
+        options={{
+          shared: "Horaires communs",
+          ...Object.fromEntries(days.map((day) => [day, weekdays[day] + (settings.overrides?.[day] ? " · personnalisé" : " · commun")])),
+        }}
+        change={setChosen}
+      />
+      {personal &&
+        (settings.overrides?.[day] ? (
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              const overrides = { ...settings.overrides };
+              delete overrides[day];
+              patch({ overrides });
+            }}
+          >
+            Reprendre les horaires communs
+          </Button>
+        ) : (
+          <p>Le prochain changement s’appliquera uniquement au {weekdays[Number(day)].toLowerCase()}.</p>
+        ))}
       {windows.map(({ from, to }, i) => (
         <div key={i} className="flex min-w-0 flex-wrap items-center gap-2 rounded-xl bg-muted/50 p-2">
           <FeedTime
@@ -145,7 +189,7 @@ function RhythmPicker({ settings, patch }: { settings: FeedSettings; patch: (cha
               variant="ghost"
               size="icon"
               aria-label={"Retirer le créneau " + (i + 1)}
-              onClick={() => patch({ windows: windows.filter((_, index) => index !== i) })}
+              onClick={() => update({ windows: windows.filter((_, index) => index !== i) })}
             >
               <X />
             </Button>
@@ -157,7 +201,7 @@ function RhythmPicker({ settings, patch }: { settings: FeedSettings; patch: (cha
           type="button"
           variant="outline"
           size="sm"
-          onClick={() => patch({ windows: [...windows, { from: available, to: available }].sort((a, b) => a.from.localeCompare(b.from)) })}
+          onClick={() => update({ windows: [...windows, { from: available, to: available }].sort((a, b) => a.from.localeCompare(b.from)) })}
         >
           <Plus />
           Ajouter un créneau
@@ -170,12 +214,12 @@ function RhythmPicker({ settings, patch }: { settings: FeedSettings; patch: (cha
   );
 }
 
-export function weeklyRhythm({ days, windows }: FeedSettings) {
-  const count = days.length * windows.length;
+export function weeklyRhythm(s: FeedSettings) {
+  const count = s.days.reduce((total, day) => total + windowsFor(s, day).length, 0);
   return count + (count > 1 ? " vidéos" : " vidéo") + " par semaine";
 }
 
-function useTargets() {
+export function useTargets() {
   const [targets, setTargets] = useState<PublishTargets | null>();
   useEffect(() => {
     let active = true;
@@ -234,26 +278,35 @@ function FeedAccounts({
 }
 
 export function FeedForm({
+  feeds,
+  targets,
   feed,
   busy,
   save,
   close,
 }: {
+  targets: ReturnType<typeof useTargets>;
   feed?: Feed;
+  feeds: Feed[];
   busy: boolean;
   save: (settings: FeedSettings, activate: boolean) => void;
   close: () => void;
 }) {
+  const [simulate, setSimulate] = useState(false);
   const [s, set] = useState(() => feed?.settings ?? defaults());
-  const targets = useTargets();
+
   const [visual, show] = useState(false);
   const [selected, select] = useState<FeedBlock>("schedule");
   const visible = (block: FeedBlock) => !visual || block === selected;
   const kits = useBrandKits();
+  const [mail, setMail] = useState(false);
   const [available, setAvailable] = useState<boolean>();
   useEffect(() => {
-    void callModule<{ available: boolean }>("getRendererStatus")
-      .then((result) => setAvailable(result.available === true))
+    void callModule<{ available: boolean; mail?: boolean }>("getRendererStatus")
+      .then((result) => {
+        setAvailable(result.available === true);
+        setMail(result.mail === true);
+      })
       .catch(() => setAvailable(false));
   }, []);
   const patch = (changes: Partial<FeedSettings>) => set((prev) => ({ ...prev, ...changes }));
@@ -262,11 +315,16 @@ export function FeedForm({
   const blocked =
     valid && budgetStatus(feed ? { ...feed, settings: s } : { id: "", settings: s, state: "draft", runs: [], completed: 0 }, now).blocked;
   const reset = feed && feed.exceptions?.length && scheduleKey(s) !== scheduleKey(feed.settings);
-  const slots = valid
-    ? feed
-      ? futureSlots({ ...feed, settings: s, exceptions: reset ? undefined : feed.exceptions }, Math.max(now, cursor(feed)), 5)
-      : planSlots(s, now, 5)
-    : [];
+  const after = Math.max(now, feed ? cursor(feed) : 0);
+  const preview: Feed = feed
+    ? { ...feed, settings: s, exceptions: reset ? undefined : feed.exceptions }
+    : { id: "", settings: s, completed: 0, runs: [], state: "draft" };
+  const projection = useMemo(() => (simulate && valid ? forecastSlots(preview, feeds, now) : null), [simulate, valid, s, feed, feeds]);
+  const slots = valid ? futureSlots(preview, after, 5) : [];
+  const previous = feed && valid ? futureSlots(feed, after, 5) : [];
+  const held = feed?.runs.filter(
+    (r) => r.output?.policy.delivery === "automatic" && ["waiting", "rendering", "scheduled"].includes(r.output.state),
+  ).length;
   return (
     <div className="grid min-w-0 items-start gap-5 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
       <div className="flex flex-wrap gap-2 xl:col-span-2">
@@ -411,10 +469,16 @@ export function FeedForm({
                 change={(update) =>
                   set((current) => {
                     const accountIds = update(current.accountIds);
-                    return { ...current, accountIds, routes: current.routes?.filter((r) => accountIds.includes(r.accountId)) };
+                    return {
+                      ...current,
+                      accountIds,
+                      channelOptions: current.channelOptions?.filter((o) => accountIds.includes(o.accountId)),
+                      routes: current.routes?.filter((r) => accountIds.includes(r.accountId)),
+                    };
                   })
                 }
               />
+              {s.delivery === "automatic" && <ChannelSettings settings={s} patch={patch} targets={targets} />}
               {(s.accountIds.length > 0 || s.reviewTerms) && <ChannelRules settings={s} targets={targets} patch={patch} />}
             </>
           )}
@@ -446,6 +510,21 @@ export function FeedForm({
                 onChange={(monthlyBudget) => patch({ monthlyBudget })}
               />
               <BudgetFields settings={s} patch={patch} />
+              <label className="flex min-w-0 items-start gap-2 sm:col-span-2">
+                <Checkbox
+                  className="mt-1"
+                  checked={!!s.emailAlerts}
+                  disabled={!mail && !s.emailAlerts}
+                  onCheckedChange={(v) => patch({ emailAlerts: v === true })}
+                />
+                <span>
+                  Envoyer les alertes et demandes de relecture par courriel à l’adresse configurée sur le serveur, même quand Clip Studio
+                  est fermé.
+                  {!mail && (
+                    <span className="block text-muted-foreground">Adresse d’alerte ou messagerie à configurer sur le serveur.</span>
+                  )}
+                </span>
+              </label>
               {s.delivery === "automatic" && (
                 <>
                   <FeedAmount
@@ -491,6 +570,7 @@ export function FeedForm({
                 <Checkbox checked={s.narration} onCheckedChange={(checked) => patch({ narration: checked === true })} />
                 Narration
               </label>
+              <MediaSettings settings={s} patch={patch} />
             </details>
           )}
         </section>
@@ -504,8 +584,14 @@ export function FeedForm({
         </h2>
         <p className="text-muted-foreground">{s.zone} · Heures visées pour la fin du montage</p>
         <div aria-live="polite" className="divide-y">
-          {slots.map((slot) => (
+          {slots.map((slot, index) => (
             <div key={slot.at} className="flex flex-wrap items-center justify-between gap-1 py-3 tabular-nums">
+              {feed && previous[index] && (previous[index].at !== slot.at || previous[index].prepare !== slot.prepare) && (
+                <span className="w-full text-xs text-muted-foreground">
+                  Avant · {feedTime(previous[index].at, feed.settings.zone)} · Début {feedTime(previous[index].prepare, feed.settings.zone)}{" "}
+                  ({feed.settings.zone})
+                </span>
+              )}
               <strong>{feedTime(slot.at, s.zone)}</strong>
               <span className="text-xs text-muted-foreground">
                 Début {slot.prepare <= now ? "immédiat" : feedTime(slot.prepare, s.zone)}
@@ -530,13 +616,65 @@ export function FeedForm({
             </p>
           )}
         </div>
+        {valid && previous.length > slots.length && (
+          <p>
+            Créneaux retirés de l’aperçu ·{" "}
+            {previous
+              .slice(slots.length)
+              .map((slot) => feedTime(slot.at, feed!.settings.zone))
+              .join(", ")}
+          </p>
+        )}
+        {!!held && <p role="alert">Vidéos qui passeront en relecture après enregistrement : {held}.</p>}
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          aria-expanded={simulate}
+          disabled={!valid && !simulate}
+          onClick={() => setSimulate(!simulate)}
+        >
+          <CalendarClock />
+          {simulate ? "Masquer la simulation" : "Simuler sur 30 jours"}
+        </Button>
+        {projection && (
+          <div className="grid min-w-0 gap-2 rounded-xl bg-muted p-3">
+            <strong>
+              {projection.length} {projection.length === 1 ? "créneau" : "créneaux"} sur 30 jours
+            </strong>
+            <p>
+              {s.estimateCents ? "Estimation avant plafonds · " + euros(projection.length * s.estimateCents) : "Coût de création inconnu"}
+            </p>
+            <p className="text-xs text-foreground">
+              À partir d’aujourd’hui ou de la date de début. Les conflits possibles tiennent compte des autres fils actifs avant filtrage
+              des titres.
+            </p>
+            <div className="max-h-60 min-w-0 space-y-2 overflow-y-auto">
+              {projection.map(({ slot, conflict }) => (
+                <p key={slot.at} className="tabular-nums">
+                  {feedTime(slot.at, s.zone)}
+                  {conflict && <strong> · Envois proches</strong>}
+                </p>
+              ))}
+            </div>
+          </div>
+        )}
         {s.estimateCents ? <p>Estimation par tentative : {euros(s.estimateCents)}</p> : null}
         {blocked && <p role="alert">Budget insuffisant ce mois-ci. Ajustez le plafond dans Calendrier ou conservez le brouillon.</p>}
         {reset ? <p role="alert">Ce changement de calendrier efface les déplacements et les créneaux sautés à venir.</p> : null}
         <p>Clip Studio cherche les sujets sur le web. Chaque tentative peut consommer des crédits, même si le projet échoue.</p>
         {s.delivery === "automatic" && (
           <p className="font-medium">
-            Envoi {s.privacy === "private" ? "privé" : "public"} sur un maximum de {s.accountIds.length} compte
+            {s.channelOptions?.some((o) => o.privacy === "public") && s.privacy === "private" && (
+              <strong className="block">Attention, certaines chaînes diffuseront en public.</strong>
+            )}
+            Envoi{" "}
+            {s.channelOptions?.some((o) => o.privacy && o.privacy !== s.privacy)
+              ? "avec visibilité personnalisée par chaîne"
+              : s.privacy === "private"
+                ? "privé"
+                : "public"}{" "}
+            sur un maximum de {s.accountIds.length} compte
             {s.accountIds.length > 1 ? "s" : ""} {s.timing === "ready" ? "dès la fin du rendu" : "à l’heure prévue"}, sauf si une règle
             impose une relecture.
           </p>
