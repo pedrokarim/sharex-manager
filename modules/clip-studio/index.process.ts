@@ -1374,7 +1374,7 @@ const feeds = feedService(`${DATA_DIR}/feeds`, {
   },
   enabled: () => readModuleState()["clip-studio"]?.enabled !== false,
   search: async ({ topic, kitId, aspect, news }) =>
-    (await searchIdeas(cleanSettings({ topic, kitId, aspect, web: true, newsShare: news ? 60 : 0 }), ideaDeps, () => {})).ideas,
+    (await searchIdeas({ ...cleanSettings({ topic, kitId, aspect, web: true }), newsShare: news ? 100 : 0 }, ideaDeps, undefined, true)).ideas,
   create: startAssistant,
   job: readAssistantJob,
   cancel: cancelAssistant,

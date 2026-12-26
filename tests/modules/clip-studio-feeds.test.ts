@@ -551,6 +551,11 @@ describe("Préparation automatique", () => {
     service.save(base, undefined, true);
     await service.tick();
     expect(deps.create).not.toHaveBeenCalled();
-    expect(service.list()[0].runs[0].state).toBe("error");
+    const run = service.list()[0].runs[0];
+    expect(run.state).toBe("error");
+    expect(run.note).toContain("3 sujets écartés");
+    expect(run.note).toContain("sélection manuelle d’un média requise (1)");
+    expect(run.note).toContain("hors actualité (1)");
+    expect(run.note).toContain("date hors de la période admise (1)");
   });
 });

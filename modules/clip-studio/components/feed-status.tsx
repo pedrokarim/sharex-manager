@@ -46,6 +46,27 @@ const icons = {
   error: CircleAlert,
   skipped: SkipForward,
 };
+export function failed(run: FeedRun) {
+  return run.state === "error" || run.output?.state === "blocked";
+}
+
+export function failureMessage(run: FeedRun) {
+  const step = run.steps?.find((step) => step.state === "error");
+  const account = run.output?.accounts?.find((a) => a.note && ["failed", "cancelled"].includes(a.state));
+  const phase = run.output
+    ? run.output.exportId
+      ? "Diffusion"
+      : "Rendu MP4"
+    : step?.label || (run.title || run.jobId ? "Création" : "Recherche du sujet");
+  const reason = run.note || step?.detail || (account && account.name + " · " + account.note);
+  return phase + " · " + (reason || "Le service n’a transmis aucun détail.");
+}
+
+export function FailureReason({ run }: { run?: FeedRun }) {
+  if (!run || !failed(run)) return null;
+  return <span className="block min-w-0 text-sm font-normal text-foreground [overflow-wrap:anywhere]">{failureMessage(run)}</span>;
+}
+
 export function stage(run: FeedRun) {
   const wait = deliveryWait(run);
   if (wait) return JOB_LABELS[wait];
@@ -82,7 +103,9 @@ export function Activity({ run, label }: { run?: FeedRun; label?: string }) {
 export function CurrentActivity({ feed }: { feed: Feed }) {
   const running = feed.runs.find((r) => !deliveryWait(r) && icons[r.output?.state ?? r.state] === Spinner);
   const pending = feed.runs.find((r) => r.output && ["sending", "waiting", "scheduled", "blocked", "review"].includes(r.output.state));
-  if (running || pending) return <Activity run={running ?? pending} />;
+  if (running) return <Activity run={running} />;
+  if (feed.runs[0] && failed(feed.runs[0])) return <Activity run={feed.runs[0]} />;
+  if (pending) return <Activity run={pending} />;
   if (feed.state === "active" && feed.next)
     return (
       <Activity

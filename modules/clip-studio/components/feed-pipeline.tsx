@@ -16,15 +16,18 @@ function nodesFor(run: FeedRun) {
     {
       label: "Sujet",
       state: run.title ? "done" : run.state === "search" ? "running" : "error",
-      detail: [run.topic, run.title, run.sourceDate, run.source].filter(Boolean).join(" · ") || run.note,
+      detail:
+        !run.title && run.state === "error"
+          ? run.note
+          : [run.topic, run.title, run.sourceDate, run.source].filter(Boolean).join(" · ") || run.note,
     },
   ];
   for (const step of run.steps ?? [])
     nodes.push({ ...step, state: step.state === "running" && run.state === "error" ? "error" : step.state });
   nodes.push({
     label: "Projet",
-    state: run.projectId ? "done" : run.state === "error" ? "error" : "pending",
-    detail: run.projectId ?? run.note,
+    state: run.projectId ? "done" : run.state === "error" ? (run.title ? "error" : "skipped") : "pending",
+    detail: run.state === "error" && !run.title ? "Le montage n’a pas démarré." : (run.projectId ?? run.note),
   });
   if (out) {
     nodes.push({

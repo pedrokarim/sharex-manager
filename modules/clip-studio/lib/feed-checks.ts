@@ -12,21 +12,48 @@ const entries = (text: string) =>
     .map((word) => word.trim())
     .filter(Boolean);
 
-export function matchesFeed(settings: FeedSettings, item: Idea, at: number) {
+const reasons = {
+  manual: "sélection manuelle d’un média requise",
+  format: "hors actualité",
+  source: "source manquante ou invalide",
+  date: "date hors de la période admise",
+  domain: "domaine non autorisé",
+  excluded: "terme exclu",
+  duplicate: "titre ou source déjà utilisé",
+};
+export type Rejection = keyof typeof reasons;
+export function rejectionSummary(rejected: Rejection[]) {
+  if (!rejected.length) return "La recherche n’a proposé aucun sujet.";
+  const counts = new Map<Rejection, number>();
+  for (const reason of rejected) counts.set(reason, (counts.get(reason) ?? 0) + 1);
+  const total = rejected.length === 1 ? "1 sujet écarté" : rejected.length + " sujets écartés";
+  return total + " · " + [...counts].map(([key, n]) => reasons[key] + " (" + n + ")").join(" · ");
+}
+
+export function rejectionReason(settings: FeedSettings, item: Idea, at: number): Rejection | undefined {
   const source = item.why?.source;
-  if (item.sourceVideoHint || (settings.news && (item.kind !== "news" || !source || !isFreshNews(source.date, new Date(at))))) return false;
+  if (item.sourceVideoHint) return "manual";
+  if (settings.news) {
+    if (item.kind !== "news") return "format";
+    if (!source) return "source";
+    if (!isFreshNews(source.date, new Date(at))) return "date";
+  }
   const domains = entries(settings.domains);
   if (domains.length) {
-    if (!source) return false;
+    if (!source) return "source";
     try {
       const hostname = new URL(source.url).hostname.toLowerCase();
-      if (!domains.some((domain) => hostname === domain || hostname.endsWith("." + domain))) return false;
+      if (!domains.some((domain) => hostname === domain || hostname.endsWith("." + domain))) return "domain";
     } catch {
-      return false;
+      return "source";
     }
   }
   const text = [item.title, item.hook, item.prompt].join(" ").toLowerCase();
-  return !entries(settings.excluded).some((word) => text.includes(word));
+  if (entries(settings.excluded).some((word) => text.includes(word))) return "excluded";
+}
+
+export function matchesFeed(settings: FeedSettings, item: Idea, at: number) {
+  return rejectionReason(settings, item, at) === undefined;
 }
 
 export function feedChecks(run: FeedRun, project: ClipProject | null, entry: ClipExport, now: number) {

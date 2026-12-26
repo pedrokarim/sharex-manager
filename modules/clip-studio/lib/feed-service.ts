@@ -31,7 +31,7 @@ import type { Idea } from "./idea-types";
 import type { AssistantJob, AssistantRequest } from "./assistant";
 import { ideaBrief } from "./idea-prefill";
 import { isFreshNews } from "./ideas";
-import { matchesFeed } from "./feed-checks";
+import { rejectionReason, rejectionSummary, type Rejection } from "./feed-checks";
 
 interface Dependencies {
   enabled(): boolean;
@@ -500,18 +500,24 @@ export function feedService(dir: string, deps: Dependencies) {
         const ideas = await deps.search(settings);
         const latest = read(feed.id);
         if (!deps.enabled() || latest.state !== "active" || latest.runs[0]?.state !== "search" || latest.runs[0].at !== run.at) return;
+        const rejected: Rejection[] = [];
+        const at = Math.max(Date.now(), run.at);
         const idea = ideas.find((item) => {
+          const reason = rejectionReason(settings, item, at);
+          if (reason) {
+            rejected.push(reason);
+            return false;
+          }
           const source = item.why?.source;
-          return (
-            matchesFeed(settings, item, Math.max(Date.now(), run.at)) &&
-            !fresh.some(
-              (other) =>
-                (other.id === feed.id || other.settings.accountIds.some((id) => settings.accountIds.includes(id))) &&
-                other.runs.some((previous) => previous.title === item.title || (source && previous.source === source.url)),
-            )
+          const duplicate = fresh.some(
+            (other) =>
+              (other.id === feed.id || other.settings.accountIds.some((id) => settings.accountIds.includes(id))) &&
+              other.runs.some((previous) => previous.title === item.title || (source && previous.source === source.url)),
           );
+          if (duplicate) rejected.push("duplicate");
+          return !duplicate;
         });
-        if (!idea) throw new Error("Aucun sujet inédit compatible avec le fil.");
+        if (!idea) throw new Error(rejectionSummary(rejected));
         run.title = idea.title;
         run.routing = routeTitle(settings, idea.title);
         if (

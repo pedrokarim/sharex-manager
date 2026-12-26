@@ -17,7 +17,7 @@ import { FeedPipeline } from "../components/feed-pipeline";
 import { exportHref, publishHref } from "../components/export-card";
 import { canPause, pendingOutput, budgetStatus, type Feed, type FeedCommand, type FeedRun } from "../lib/feed-plan";
 
-import { Activity, CurrentActivity, FeedState, labels, stage } from "../components/feed-status";
+import { Activity, CurrentActivity, failed, FailureReason, FeedState, labels, stage } from "../components/feed-status";
 import { useFeedNavigation } from "../components/feed-navigation";
 import { FeedSelect } from "../components/feed-select";
 import { Spinner } from "@/components/ui/spinner";
@@ -45,7 +45,7 @@ function Progress({ run, zone, control }: { run: FeedRun; zone: string; control?
       </div>
       {run.state !== "skipped" && <FeedPipeline run={run} />}
       <RunUsage run={run} />
-      {run.note && <p className="text-sm text-muted-foreground">{run.note}</p>}
+      {run.note && !failed(run) && <p className="text-sm text-muted-foreground">{run.note}</p>}
       {out && (
         <div className="flex min-w-0 flex-wrap gap-2">
           {out.exportId && (
@@ -326,6 +326,7 @@ export default function AutomationsPage() {
                         {feedTime(run.at, selected.settings.zone)} <Activity run={run} />
                       </span>
                       {run.trial ? " · Essai" : ""}
+                      <FailureReason run={run} />
                     </FeedSummary>
                     <Progress
                       key={run.at}
@@ -423,6 +424,11 @@ export default function AutomationsPage() {
                       <span className="text-sm tabular-nums">
                         {feed.next ? "Début " + feedTime(feed.next.prepare, feed.settings.zone) : ""}
                       </span>
+                      {feed.runs[0] && failed(feed.runs[0]) && (
+                        <span className="min-w-0 md:col-span-3">
+                          <FailureReason run={feed.runs[0]} />
+                        </span>
+                      )}
                     </div>
                     <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
                   </button>

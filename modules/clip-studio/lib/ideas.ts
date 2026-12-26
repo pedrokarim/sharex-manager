@@ -231,7 +231,7 @@ export function topicLines(topic: string): string[] {
 }
 
 /** Consigne de la recherche d'idées. */
-export function ideasPrompt(context: IdeaContext, targets: MixTargets): string {
+export function ideasPrompt(context: IdeaContext, targets: MixTargets, automatic = false): string {
   const { settings, brand } = context;
   const foreign = foreignLanguage(brand);
   const { iso } = todayLabel(context.now);
@@ -298,7 +298,9 @@ export function ideasPrompt(context: IdeaContext, targets: MixTargets): string {
     `{${settings.topic.trim() ? `"subject": string, ` : ""}"ideas": [{"kind": "proven" | "news" | "remake" | "fresh", "title": string, "hook": string, "angle": string, "concept": {"name": string, "conceptId": string | null}, "remakeOf": string | null, "why": {"text": string, "source": {"url": string, "title": string, "date": "AAAA-MM-JJ"} | null} | null, "template": ${templates.map((template) => `"${template}"`).join(" | ")}, "count": number | "auto", "targetSeconds": number, "sourceVideo": string | null, "prompt": string, "checks": {"concreteOpening": boolean, "visualFirstSecond": boolean, "singlePromise": boolean, "currentFacts": boolean}}]}`,
     `Limites : title ${IDEA_LIMITS.title} caractères ; angle ${IDEA_LIMITS.angle} ; concept.name ${IDEA_LIMITS.conceptName} ; why.text ${IDEA_LIMITS.why} (pourquoi maintenant) ; targetSeconds de 15 à 60 : la durée qu'il faut pour dire tout ce que le sujet demande (état actuel, conditions, exceptions, ce qui est temporaire), jamais la plus courte possible.`,
     `count : le nombre d'éléments (questions, entrées, séquences, diapositives), de 3 à 10, seulement quand l'idée l'annonce (« 5 jeux », « trois astuces ») ; sinon "auto", et le script découpera lui-même selon la durée.`,
-    `sourceVideo : quand l'idée gagne à être montée par-dessus une vidéo existante (réaction, analyse d'une bande-annonce, commentaire d'un extrait), la vidéo à choisir en une phrase de ${IDEA_LIMITS.sourceVideoHint} caractères au plus ; sinon null.`,
+    automatic
+      ? "Production automatique. Propose uniquement des sujets réalisables sans choisir de média à la main. Le champ sourceVideo doit toujours valoir null, y compris pour les images fixes. Garde les sources factuelles dans why.source."
+      : `sourceVideo : quand l'idée gagne à être montée par-dessus une vidéo existante (réaction, analyse d'une bande-annonce, commentaire d'un extrait), la vidéo à choisir en une phrase de ${IDEA_LIMITS.sourceVideoHint} caractères au plus ; sinon null.`,
   ].join("\n");
 }
 

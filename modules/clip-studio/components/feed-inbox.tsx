@@ -5,6 +5,7 @@ import { Bell, BellOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { alertKey, type Feed, type FeedRun } from "../lib/feed-plan";
 import { FeedSummary } from "./feed-fields";
+import { failed, failureMessage } from "./feed-status";
 import { feedTime } from "./feed-form";
 
 type Alert = { feed: Feed; run: FeedRun; message: string; id: string };
@@ -16,7 +17,7 @@ function collect(feeds: Feed[], stage: (run: FeedRun) => string) {
       const status = run.output?.state ?? run.state;
       const alert = alertKey(run);
       if (!alert) continue;
-      const message = run.note || stage(run);
+      const message = failed(run) ? failureMessage(run) : run.note || stage(run);
       const key = JSON.stringify([feed.id, status, message]);
       const group = groups.get(key) ?? [];
       group.push({ feed, run, message, id: feed.id + "/" + alert });

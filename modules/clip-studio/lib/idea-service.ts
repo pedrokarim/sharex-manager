@@ -294,7 +294,7 @@ function foreignTitles(bank: ConceptBank): string[] {
   return [...new Set(titles.filter(Boolean))];
 }
 
-export async function searchIdeas(settings: IdeaSettings, deps: IdeaDeps, onStep: (step: string) => void = () => undefined): Promise<{ ideas: Idea[]; notes: string[] }> {
+export async function searchIdeas(settings: IdeaSettings, deps: IdeaDeps, onStep: (step: string) => void = () => undefined, automatic = false): Promise<{ ideas: Idea[]; notes: string[] }> {
   const now = deps.now();
   const loaded = settings.kitId ? await deps.loadBrand(settings.kitId) : null;
   const bank = readBank(settings.kitId);
@@ -318,7 +318,7 @@ export async function searchIdeas(settings: IdeaSettings, deps: IdeaDeps, onStep
   };
   const targets = mixTargets(settings.count, settings, { concepts: bank.concepts.length, recentHits: ownHits.length });
   onStep(settings.web ? "Codex cherche des sujets et vérifie l'actualité sur le web…" : "Codex cherche des sujets…");
-  const answer = await deps.ask(ideasPrompt(context, targets), { search: settings.web, timeoutMs: settings.web ? WEB_TIMEOUT_MS : PLAIN_TIMEOUT_MS });
+  const answer = await deps.ask(ideasPrompt(context, targets, automatic), { search: settings.web, timeoutMs: settings.web ? WEB_TIMEOUT_MS : PLAIN_TIMEOUT_MS });
   const parsed = parseIdeas(answer, context);
   if (parsed.ideas.length === 0) throw new Error(parsed.notes[0] ?? "Codex n'a rendu aucune idée utilisable.");
   const batchId = newId("batch");
