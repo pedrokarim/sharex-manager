@@ -65,3 +65,4 @@ next-env.d.ts
 
 # Rapports d’audit de sécurité, locaux uniquement.
 .audits
+.clip-renderer

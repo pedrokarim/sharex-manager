@@ -3,9 +3,10 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "predev": "bun scripts/copy-ocr-assets.ts",
+    "predev": "bun scripts/copy-ocr-assets.ts && bun run build:renderer",
+    "build:renderer": "bun build modules/clip-studio/engine/feed-renderer.ts --target browser --outdir .clip-renderer --minify && bun build scripts/clip-worker.ts --target=bun --outfile=.clip-renderer/worker.js",
     "dev": "bun --bun next dev",
-    "prebuild": "bun scripts/copy-ocr-assets.ts",
+    "prebuild": "bun scripts/copy-ocr-assets.ts && bun run build:renderer",
     "build": "bun --bun next build",
     "start": "bun --bun next start",
     "lint": "eslint .",

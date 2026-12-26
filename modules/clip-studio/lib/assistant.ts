@@ -253,6 +253,7 @@ export interface AssistantJob {
   /** Extraits de vraies vidéos demandés par le script : ce qui a été trouvé, segment par segment, ou le repli. */
   clips?: ClipOutcome[];
   projectId?: string;
+  projectUpdatedAt?: number;
   error?: string;
   createdAt: number;
   finishedAt?: number;
@@ -267,7 +268,10 @@ export const FACT_CHECK_TIMEOUT_MS = 5 * 60 * 1000;
 const FACTS_LABEL = "Vérification des faits";
 const FACTS_FAILED_LABEL = "Vérification impossible";
 
-const controllers = new Map<string, { abort: AbortController; imageJobs: string[] }>();
+// Le planificateur au démarrage et les routes Next peuvent charger deux copies du module.
+type AssistantControllers = Map<string, { abort: AbortController; imageJobs: string[] }>;
+const assistantHost = globalThis as typeof globalThis & { clipAssistantControllers?: AssistantControllers };
+const controllers: AssistantControllers = (assistantHost.clipAssistantControllers ??= new Map());
 
 function readJobs(): AssistantJob[] {
   try {
@@ -741,6 +745,7 @@ async function run(job: AssistantJob, signal: AbortSignal) {
     project = { ...project, brief: boards ? { ...brief, montage: boards.montage } : brief, origin: "assistant" };
     writeProject(project);
     job.projectId = project.id;
+    job.projectUpdatedAt = project.updatedAt;
     recordScript({
       at: Date.now(),
       ...(job.request.brandKitId ? { kitId: job.request.brandKitId } : {}),

@@ -48,7 +48,9 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { ConnectAccountSheet, useConnectionReturn, type ConnectFlowStart } from "@/components/connections/connect-account-sheet";
 import { DateTimePicker } from "@/components/connections/date-time-picker";
 import { PublishFieldInput, conditionHolds, fieldProblem, isFieldVisible, ruleProblems, visibleValues } from "@/components/connections/publish-field-input";
-import { AccountAvatar, AccountStatus, ServiceLogo } from "@/components/connections/shared";
+import { AccountAvatar, ServiceLogo } from "@/components/connections/shared";
+import { AccountsColumn, type QuotaInfo } from "../components/accounts-column";
+import { availableDestinations } from "../lib/feed-plan";
 import useMediaQuery from "@/hooks/use-media-query";
 import { accountActivityAction, measureTextAction, publishFormAction } from "@/app/(app)/admin/connections/actions";
 import { useSession } from "@/lib/auth-client";
@@ -212,7 +214,6 @@ interface AccountReview {
   canComment: boolean;
 }
 
-type QuotaInfo = { label: string; used: number; limit: number } | null;
 
 /** Le seau le plus entamé d'un compte : ce qui limitera d'abord ses envois. */
 function tightestBucket(buckets: { label: string; used: number; limit: number }[] | undefined): QuotaInfo {
@@ -242,7 +243,9 @@ function PublishScreen({ details, targets: initialTargets, kit, project, post: i
     });
 
   // ─── Comptes cochés et réglages ────────────────────────────────
+  const feedAccounts = details.feed && availableDestinations(details.feed.accountIds, accounts);
   const [checked, setChecked] = useState<Set<string>>(() => {
+    if (feedAccounts) return new Set(feedAccounts);
     const usable = accounts.filter((account) => account.status === "connected");
     const preferred = usable.filter((account) => kit?.publishing?.accountIds?.includes(account.id));
     return new Set((preferred.length > 0 ? preferred : usable.length === 1 ? usable : []).map((account) => account.id));
@@ -293,16 +296,6 @@ function PublishScreen({ details, targets: initialTargets, kit, project, post: i
     [liveForms]
   );
 
-  const groups = useMemo(() => {
-    const map = new Map<string, { connector: ConnectorInfo | null; label: string; logo: string; accounts: AccountSummary[] }>();
-    for (const account of accounts) {
-      const connector = connectorOf(account);
-      const group = map.get(account.connector) ?? { connector, label: connector?.label ?? account.connectorLabel, logo: connector?.logo ?? account.logo, accounts: [] };
-      group.accounts.push(account);
-      map.set(account.connector, group);
-    }
-    return [...map.values()];
-  }, [accounts, connectorOf]);
 
   // Quota restant de chaque compte, lu une fois.
   const [quotas, setQuotas] = useState<Record<string, QuotaInfo>>({});
@@ -421,8 +414,8 @@ function PublishScreen({ details, targets: initialTargets, kit, project, post: i
   }, [measureKey]);
 
   // ─── Quand ─────────────────────────────────────────────────────
-  const [mode, setMode] = useState<ScheduleMode>("now");
-  const [common, setCommon] = useState("");
+  const [mode, setMode] = useState<ScheduleMode>(details.feed?.accountIds.length ? "common" : "now");
+  const [common, setCommon] = useState(() => details.feed && details.feed.at > Date.now() + 60000 ? new Date(details.feed.at).toISOString() : "");
   const [perAccount, setPerAccount] = useState<Record<string, string>>({});
   const checkedIds = checkedAccounts.map((account) => account.id);
   const times = publishTimes(mode, common, perAccount, checkedIds);
@@ -654,7 +647,15 @@ function PublishScreen({ details, targets: initialTargets, kit, project, post: i
 
   // ─── Colonnes ──────────────────────────────────────────────────
   const accountsColumn = (
-    <AccountsColumn groups={groups} checked={checked} onToggle={toggle} quotas={quotas} onConnect={openConnect} usableCount={usableCount} />
+    <div className="grid min-w-0 content-start gap-3">
+      {details.feed && (
+        <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">
+          Fil « {details.feed.name} ». Vérifiez les comptes et l’heure avant de confirmer.
+          {feedAccounts?.length !== details.feed.accountIds.length && " Un compte prévu est indisponible."}
+        </p>
+      )}
+      <AccountsColumn targets={targets} checked={checked} onToggle={toggle} quotas={quotas} onConnect={openConnect} />
+    </div>
   );
 
   const settingsForService = activeService ? reviews.filter((review) => review.connector.id === activeService.connector.id) : [];
@@ -1004,82 +1005,6 @@ function SaveIndicator({ state, onRetry }: { state: "saved" | "pending" | "savin
 
 // ─── Comptes ─────────────────────────────────────────────────────
 
-function AccountsColumn({
-  groups,
-  checked,
-  onToggle,
-  quotas,
-  onConnect,
-  usableCount,
-}: {
-  groups: { connector: ConnectorInfo | null; label: string; logo: string; accounts: AccountSummary[] }[];
-  checked: Set<string>;
-  onToggle: (account: AccountSummary, on: boolean) => void;
-  quotas: Record<string, QuotaInfo>;
-  onConnect: () => void;
-  usableCount: number;
-}) {
-  return (
-    <section className="grid min-w-0 gap-4" aria-labelledby="publish-accounts">
-      <div className="flex min-w-0 items-baseline justify-between gap-2">
-        <h2 id="publish-accounts" className="text-sm font-semibold">
-          Comptes
-        </h2>
-        <span className="text-xs text-muted-foreground tabular-nums">
-          {checked.size}/{usableCount}
-        </span>
-      </div>
-      {groups.map((group) => (
-        <div key={group.label} className="grid min-w-0 gap-1.5">
-          <p className="flex min-w-0 items-center gap-1.5 text-xs font-medium text-muted-foreground">
-            <ServiceLogo logo={group.logo} className="size-3.5" />
-            <span className="min-w-0 truncate" title={group.label}>
-              {group.label}
-            </span>
-          </p>
-          <ul className="grid min-w-0 gap-1">
-            {group.accounts.map((account) => {
-              const disabled = account.status !== "connected";
-              const isChecked = checked.has(account.id);
-              const quota = quotas[account.id];
-              return (
-                <li key={account.id} className="min-w-0">
-                  <label
-                    className={cn(
-                      "flex min-w-0 cursor-pointer items-center gap-3 rounded-lg px-2 py-2 transition-colors hover:bg-muted/50",
-                      disabled && "cursor-not-allowed hover:bg-transparent",
-                      isChecked && "bg-muted/60"
-                    )}
-                  >
-                    <Checkbox checked={isChecked} disabled={disabled} onCheckedChange={(value) => onToggle(account, value === true)} />
-                    <AccountAvatar account={account} className={cn("size-8", disabled && "opacity-60")} />
-                    <span className="grid min-w-0 flex-1">
-                      <span className={cn("truncate text-sm font-medium", disabled && "text-muted-foreground")} title={account.displayName}>
-                        {account.displayName}
-                      </span>
-                      <span className="flex min-w-0 items-center gap-2">
-                        <AccountStatus account={account} className="min-w-0 text-muted-foreground" />
-                        {quota ? (
-                          <span className="min-w-0 truncate text-xs text-muted-foreground tabular-nums" title={`${quota.label} : ${quota.used.toLocaleString("fr-FR")} sur ${quota.limit.toLocaleString("fr-FR")}`}>
-                            · {Math.max(0, quota.limit - quota.used).toLocaleString("fr-FR")} restants
-                          </span>
-                        ) : null}
-                      </span>
-                    </span>
-                  </label>
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      ))}
-      <Button variant="ghost" size="sm" className="justify-start gap-2 text-muted-foreground" onClick={onConnect}>
-        <Plus className="size-4" />
-        Connecter un autre compte
-      </Button>
-    </section>
-  );
-}
 
 // ─── Réglages d'un compte ────────────────────────────────────────
 

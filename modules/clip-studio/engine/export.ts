@@ -19,6 +19,7 @@ import {
   CanvasSource,
   Input,
   Mp4OutputFormat,
+  WebMOutputFormat,
   Output,
   QUALITY_HIGH,
   UrlSource,
@@ -64,6 +65,10 @@ export async function exportProject(
     signal?: AbortSignal;
     /** Ramène le niveau moyen du mixage vers −16 dB, sans saturer. */
     normalize?: boolean;
+    /** En production automatique, refuser une piste audio illisible. */
+    strictAudio?: boolean;
+    /** Format intermédiaire si le serveur doit convertir le son ou la vidéo avec FFmpeg. */
+    webm?: boolean;
   } = {}
 ): Promise<ExportResult> {
   const { onProgress, signal, normalize = true } = options;
@@ -93,7 +98,7 @@ export async function exportProject(
 
   // ─── Son ───────────────────────────────────────────────────────
   onProgress?.({ phase: "audio", ratio: 0 });
-  const mixed = await mixAudio(project, totalFrames);
+  const mixed = await mixAudio(project, totalFrames, options.strictAudio);
   if (mixed && normalize) normalizeLoudness(mixed);
   throwIfAborted();
 
@@ -101,19 +106,20 @@ export async function exportProject(
   const canvas = new OffscreenCanvas(project.width, project.height);
   const ctx = canvas.getContext("2d", { alpha: false })!;
 
-  const output = new Output({ format: new Mp4OutputFormat(), target: new BufferTarget() });
+  const output = new Output({ format: options.webm ? new WebMOutputFormat() : new Mp4OutputFormat(), target: new BufferTarget() });
   const videoSource = new CanvasSource(canvas, {
-    codec: "avc",
+    codec: options.webm ? "vp8" : "avc",
     bitrate: QUALITY_HIGH,
     keyFrameInterval: 2,
   });
   output.addVideoTrack(videoSource, { frameRate: fps });
 
   let audioSource: AudioBufferSource | null = null;
-  if (mixed && (await canEncodeAudio("aac"))) {
-    audioSource = new AudioBufferSource({ codec: "aac", bitrate: QUALITY_HIGH });
+  const audioCodec = options.webm ? "opus" : "aac";
+  if (mixed && (await canEncodeAudio(audioCodec))) {
+    audioSource = new AudioBufferSource({ codec: audioCodec, bitrate: QUALITY_HIGH });
     output.addAudioTrack(audioSource);
-  }
+  } else if (mixed && options.strictAudio) throw new Error("Encodage audio indisponible.");
 
   await output.start();
 
@@ -181,7 +187,7 @@ export async function exportProject(
   const buffer = (output.target as BufferTarget).buffer;
   if (!buffer) throw new Error("L'export n'a produit aucun fichier.");
   return {
-    blob: new Blob([buffer], { type: "video/mp4" }),
+    blob: new Blob([buffer], { type: options.webm ? "video/webm" : "video/mp4" }),
     durationMs: (totalFrames / fps) * 1000,
   };
 }
@@ -350,7 +356,7 @@ export function normalizeLoudness(buffer: AudioBuffer): number {
 
 // ─── Mixage audio hors temps réel ────────────────────────────────
 
-async function mixAudio(project: ClipProject, totalFrames: number): Promise<AudioBuffer | null> {
+async function mixAudio(project: ClipProject, totalFrames: number, strictAudio = false): Promise<AudioBuffer | null> {
   const fps = project.fps;
   // Une vidéo coupée, sans son ou au son détaché ne joue rien (`isAudible`) ;
   // le son détaché passe par son élément audio lié.
@@ -369,6 +375,7 @@ async function mixAudio(project: ClipProject, totalFrames: number): Promise<Audi
       const data = await (await fetch(item.source.url)).arrayBuffer();
       decoded.set(item.source.url, await offline.decodeAudioData(data));
     } catch {
+      if (strictAudio && item.type === "audio") throw new Error("Une piste audio est illisible.");
       // Vidéo sans piste son, ou format non décodable : on l'ignore.
       decoded.set(item.source.url, null);
     }

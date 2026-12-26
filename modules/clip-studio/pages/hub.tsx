@@ -24,6 +24,7 @@ import { AnimatePresence, MotionConfig, motion } from "framer-motion";
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
 import { Activity, ArrowRight, BarChart3, Clapperboard, FileVideo, History, Lightbulb, Plus, RefreshCw, Scissors, Send, Sparkles, TrendingUp } from "lucide-react";
 import logo from "../branding/logo-96.png";
+import { Workflow } from "lucide-react";
 import { ActionStatus, errorMessage, useFeedback } from "@/components/feedback";
 import { Button } from "@/components/ui/button";
 import { ChartContainer, ChartLegend, ChartLegendContent, ChartTooltip, ChartTooltipContent, type ChartConfig } from "@/components/ui/chart";
@@ -160,6 +161,12 @@ export default function HubPage() {
               <Link href="/m/clip-studio/ideas">
                 <Lightbulb className="size-4" />
                 Idées
+              </Link>
+            </Button>
+            <Button asChild variant="outline" className="gap-2">
+              <Link href="/m/clip-studio/automations">
+                <Workflow className="size-4" />
+                Automatisations
               </Link>
             </Button>
             <Button asChild variant="outline" className="gap-2">

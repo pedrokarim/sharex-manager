@@ -7,6 +7,9 @@ politique complète se trouve dans [`docs/versioning.md`](docs/versioning.md).
 
 ### Added
 
+- Dans Clip Studio, un fil prépare des vidéos par thème aux heures choisies.
+  Les administrateurs peuvent garder le montage manuel, demander le MP4 pour
+  relecture ou activer la diffusion automatique sur les comptes sélectionnés.
 - Dans AI Image Gen, chaque étape de génération d’un pipeline peut reprendre
   jusqu’à quatre images de « Mes références » avec leur rôle.
 - Dans AI Image Gen, « Mes références » permet d’ajouter une image et de choisir

@@ -16,6 +16,9 @@ services:
         NEXT_PUBLIC_IMAGE_DOMAIN: ${NEXT_PUBLIC_IMAGE_DOMAIN:-img.ascencia.re}
         NEXT_PUBLIC_APP_DOMAIN: ${NEXT_PUBLIC_APP_DOMAIN:-sxm.ascencia.re}
         NEXT_PUBLIC_SITE_URL: ${NEXT_PUBLIC_SITE_URL:-https://sxm.ascencia.re}
+    depends_on:
+      clip-renderer:
+        condition: service_started
     ports:
       # Nginx est le seul point d'entrée. Ne jamais republier l'application sur
       # toutes les interfaces : cela contournerait Cloudflare et ses contrôles.
@@ -23,6 +26,7 @@ services:
     env_file:
       - .env
     environment:
+      - CLIP_BRIDGE_DIR=/app/clip-bridge
       - PORT=${PORT:-3000}
       - NODE_ENV=production
       - AUTH_SECRET=${AUTH_SECRET}
@@ -65,6 +69,32 @@ services:
       #   docker compose exec sharex-manager codex login --device-auth
       - ./codex-home:/app/codex-home
       - next-cache:/app/.next/cache
+      - clip-bridge:/app/clip-bridge
+
+  # Chromium ne voit que la socket du rendu actif. Aucun volume de données ni secret.
+  clip-renderer:
+    image: ghcr.io/pedrokarim/sharex-manager:${SXM_TAG:-main}
+    command: ["bun", "/app/.clip-renderer/worker.js"]
+    user: "1000:1000"
+    init: true
+    restart: unless-stopped
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+      - seccomp=./deploy/clip-renderer/seccomp.json
+    mem_limit: 768m
+    memswap_limit: 1g
+    cpus: 1.5
+    pids_limit: 192
+    tmpfs:
+      - /tmp:size=192m,mode=1777
+    environment:
+      - CLIP_BRIDGE_DIR=/app/clip-bridge
+    volumes:
+      - clip-bridge:/app/clip-bridge
 
 volumes:
+  clip-bridge:
   next-cache:

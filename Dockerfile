@@ -153,7 +153,7 @@ RUN mkdir -p /app/.next/static \
 # (whisper.cpp, téléchargé et vérifié au premier usage par
 # `src/lib/media/whisper-cpp.ts`) est liée à ces deux bibliothèques.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates fontconfig fonts-dejavu-core ffmpeg libstdc++6 libgomp1 \
+    && apt-get install -y --no-install-recommends ca-certificates fontconfig fonts-dejavu-core ffmpeg libstdc++6 libgomp1 chromium chromium-sandbox \
     && rm -rf /var/lib/apt/lists/*
 
 # Codex, plus son `rg` et son `bwrap`. Le PATH plutôt qu'un lien symbolique :
@@ -173,6 +173,7 @@ ENV CODEX_HOME=/app/codex-home
 COPY --from=builder /app/.next/standalone ./
 COPY --from=builder /app/.next/static ./.next/static
 COPY --from=builder /app/public ./public
+COPY --from=builder /app/.clip-renderer ./.clip-renderer
 
 ENV NODE_ENV=production
 ENV PORT=3000
@@ -181,7 +182,7 @@ ENV NEXT_TELEMETRY_DISABLED=1
 
 VOLUME ["/app/uploads", "/app/config", "/app/data", "/app/codex-home"]
 
-RUN mkdir -p .next/cache && chown -R 1000:1000 .next
+RUN mkdir -p .next/cache /app/clip-bridge && chown -R 1000:1000 .next /app/clip-bridge
 
 # `bun server.js` exécute le serveur avec le runtime Bun, indispensable :
 # l'application importe bun:sqlite (journaux, albums, thèmes, better-auth).

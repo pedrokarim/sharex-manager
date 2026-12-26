@@ -285,6 +285,7 @@ function publishedText(source: PublishSource, options: Record<string, unknown>):
  * qu'un envoi qui dépasserait le budget mensuel du service.
  */
 export function enqueuePublish(input: {
+  automation?: PublishJob["automation"];
   accountId: string;
   source: PublishSource;
   options: unknown;
@@ -318,6 +319,7 @@ export function enqueuePublish(input: {
   const estimate = estimatePublishCost(connector.pricing, source.kind, publishedText(source, options));
   if (estimate) assertBudget(connector, estimate.amount, now);
   const job: PublishJob = {
+    ...(input.automation ? { automation: input.automation } : {}),
     id: newId("pub"),
     accountId: input.accountId,
     connector: connector.id,
@@ -575,6 +577,13 @@ async function publishContext(
   };
 }
 
+async function checkAutomation(job:PublishJob) {
+  if (!job.automation) return;
+  const { apiModuleManager } = await import("@/lib/modules/module-manager.api");
+  const allowed = await apiModuleManager.callModuleFunction(job.source.module, "allowAutomatedPublish", job.automation, job.source.id, job.accountId);
+  if (allowed !== true || Date.now() >= job.automation.until) throw new Error("Envoi suspendu. Vérifiez le fil et son créneau.");
+}
+
 async function runJob(job: PublishJob) {
   const controller = new AbortController();
   state.running = { jobId: job.id, controller };
@@ -590,6 +599,8 @@ async function runJob(job: PublishJob) {
     const context = await publishContext(job, resolved, controller, attempt);
     // Déjà tenté : la publication a pu aboutir sans que la réponse arrive.
     const found = attempt > 1 && current.findExisting ? await current.findExisting(context) : null;
+    if (!found && job.automation) await checkAutomation(job);
+    if (controller.signal.aborted) return;
     const outcome = found ?? (await current.publish(context));
     if (controller.signal.aborted) return;
     settle(job, current, outcome, Boolean(found));
@@ -787,6 +798,8 @@ async function continueJob(job: PublishJob) {
     const resolved = accountContext(job.accountId);
     if (resolved.account.status !== "connected") throw new ReconnectRequiredError(`Le compte « ${resolved.account.displayName} » doit être reconnecté.`);
     const context = await publishContext(job, resolved, controller, job.attempts ?? 1);
+    if (job.automation) await checkAutomation(job);
+    if (controller.signal.aborted) return;
     const outcome = await run.call(connector, context);
     if (controller.signal.aborted) return;
     settle(job, connector, outcome);

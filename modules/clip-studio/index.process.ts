@@ -113,6 +113,14 @@ import {
   type VideoSourcesStatus,
 } from "./lib/video-sources";
 import { startWorkDirSweeper } from "./lib/job-safety";
+import { DATA_DIR } from "./lib/store";
+import { feedService } from "./lib/feed-service";
+import { renderFeedProject, rendererAvailable } from "./lib/feed-render";
+import { feedChecks, automaticOptions } from "./lib/feed-checks";
+import type { FeedRun } from "./lib/feed-plan";
+import type { PublishJob } from "@/lib/connections/types";
+import { randomUUID } from "node:crypto";
+import { readModuleState } from "@/lib/modules/module-state";
 import { cleanFoundImages, importFoundImageById, searchFoundImages } from "./lib/image-search";
 import type { FoundImage, ImportedImage } from "./lib/image-search-types";
 import { pexelsUsageReport, type FoundVideo, type ImportedVideo, type VideoProviderId } from "./lib/video-search";
@@ -122,6 +130,8 @@ import { pixabayUsageReport } from "./lib/video-pixabay";
 import { wikimediaUsageReport } from "./lib/video-wikimedia";
 import {
   enqueuePublish,
+  cancelJob,
+  getJob,
   listAccounts,
   listConnectors,
   listJobs,
@@ -133,7 +143,7 @@ import {
 } from "@/lib/connections";
 import type { PublishFollowUpsInput } from "@/lib/connections/types";
 import { projectCredits, sanitizeCredits } from "./lib/credits";
-import { validateSrt } from "./lib/subtitles";
+import { validateSrt, projectToSrt } from "./lib/subtitles";
 import { fieldValuesFor, firstCommentFor, postRulesFor, resolvePostTexts, sanitizeExportPost } from "./lib/post-texts";
 import type { ExportDetails, ExportPost, PublishTarget } from "./lib/post-types";
 import {
@@ -186,6 +196,8 @@ import {
   getBoard,
   getTask,
   linkIdeaToJob,
+  searchIdeas,
+  cleanSettings,
   removeConcept as dropConcept,
   removeReferenceChannel as dropChannel,
   setIdeaStatus as changeIdeaStatus,
@@ -611,6 +623,7 @@ export async function getExport(id: string): Promise<ExportDetails> {
   const brand = await loadExportBrand(entry.brandKitId ?? project?.brandKitId);
   return {
     export: entry,
+    feed: feeds.destination(entry.projectId),
     project: project ? { exists: true, name: project.name, updatedAt: project.updatedAt, brandKitId: project.brandKitId } : { exists: false },
     projectChanged: Boolean(project && entry.projectUpdatedAt && project.updatedAt > entry.projectUpdatedAt),
     brand: brand ? { id: brand.id, name: brand.name } : null,
@@ -793,12 +806,21 @@ const videoFields = (connector: ConnectorInfo | undefined): PublishField[] =>
  * suites de publication. Absente de `functions` dans module.json : réservée
  * aux administrateurs.
  */
-export async function publishExport(input: {
+interface ClipPublication {
   exportId: string;
   targets: PublishTarget[];
   /** Morceaux revendiqués ou retirés que l'on publie quand même, confirmés sur l'écran Publier. */
   confirmedTracks?: string[];
-}): Promise<{ jobs: PublishJobSummary[]; failed: { accountId: string; error: string }[] }> {
+}
+
+export async function publishExport(input: ClipPublication) {
+  return queueClip(input);
+}
+
+async function queueClip(
+  input: ClipPublication,
+  automation?: PublishJob["automation"],
+): Promise<{ jobs: PublishJobSummary[]; failed: { accountId: string; error: string }[] }> {
   const exportId = String(input?.exportId ?? "");
   const file = await resolveExportFile(exportId);
   const entry = findExport(exportId);
@@ -824,6 +846,16 @@ export async function publishExport(input: {
     if (seen.has(accountId)) continue;
     seen.add(accountId);
     try {
+      const previous = listJobs({ sourceModule: "clip-studio", sourceId: exportId, accountId });
+      if (automation) {
+        if (!allowAutomatedPublish(automation, exportId, accountId)) throw new Error("Fil interrompu ou vidéo à relire.");
+        if (previous.length) {
+          jobs.push(previous[0]);
+          continue;
+        }
+      } else if (previous.some((job) => job.automation && !["cancelled", "failed"].includes(job.state))) {
+        throw new Error("Ce fil a déjà programmé ou envoyé la vidéo sur ce compte.");
+      }
       const connectorId = accounts.get(accountId)?.connector;
       const fields = videoFields(connectorId ? connectors.get(connectorId) : undefined);
       const rules = postRulesFor(connectorId ?? "", fields, connectorId ? brandRules[connectorId] : undefined, {
@@ -868,13 +900,14 @@ export async function publishExport(input: {
       };
       jobs.push(
         enqueuePublish({
+          automation,
           accountId,
           source,
           options,
           // Date tenue par la file ; elle borne et contrôle la valeur reçue.
           publishAt: typeof target?.publishAt === "number" ? target.publishAt : undefined,
           ...(Object.keys(followUps).length > 0 ? { followUps } : {}),
-        })
+        }),
       );
     } catch (error) {
       failed.push({ accountId, error: error instanceof Error ? error.message : "Publication impossible" });
@@ -1161,6 +1194,168 @@ const ideaDeps: IdeaDeps = {
   publicReader: youtubePublicReader,
   now: () => new Date(),
 };
+
+export function getRendererStatus() {
+  return { available: rendererAvailable() };
+}
+
+async function renderRun(run: FeedRun, signal: AbortSignal, progress: (percent: number) => void) {
+  const project = readProject(run.projectId!);
+  if (!project || project.updatedAt !== run.output?.revision) throw new Error("Projet modifié ou indisponible. Passez par l’éditeur.");
+  const file = "feed-" + (run.output.renderId ?? randomUUID()) + ".mp4";
+  const saved = readExports().find((entry) => entry.file === file);
+  if (saved && saved.projectId === project.id && saved.projectUpdatedAt === project.updatedAt && fs.existsSync(exportPath(file))) {
+    return { id: saved.id, postRevision: saved.post?.updatedAt };
+  }
+  if (saved || fs.existsSync(exportPath(file))) throw new Error("Export incomplet. Vérifiez les fichiers du projet.");
+  const output = path.join(ASSETS_DIR, file);
+  try {
+    const durationMs = await renderFeedProject(project, {
+      output,
+      signal,
+      progress,
+      readFont: (kit, id) => apiModuleManager.callModuleFunction("brand-kit", "readFontFile", kit, id),
+    });
+    signal.throwIfAborted();
+    if (readProject(project.id)?.updatedAt !== project.updatedAt) throw new Error("Le montage a changé pendant le rendu.");
+    const srt = projectToSrt(project);
+    const entry = await registerExport({
+      file,
+      projectId: project.id,
+      projectName: project.name,
+      width: project.width,
+      height: project.height,
+      durationMs,
+      projectUpdatedAt: project.updatedAt,
+      ...(srt.trim() ? { subtitles: { srt } } : {}),
+    });
+    return { id: entry.id, postRevision: entry.post?.updatedAt };
+  } finally {
+    fs.rmSync(output, { force: true });
+  }
+}
+
+function accountConflict(accountId: string, at: number, spacing: number, except?: string) {
+  return listJobs({ accountId }).some(
+    (job) =>
+      !(job.source.module === "clip-studio" && job.source.id === except) &&
+      !["cancelled", "failed"].includes(job.state) &&
+      Math.abs((job.publishAt ?? job.createdAt) - at) < spacing * 60000,
+  );
+}
+
+/** Relecture au départ, y compris après reconnexion ou remise à zéro d’un quota. */
+export function allowAutomatedPublish(ticket: NonNullable<PublishJob["automation"]>, exportId: string, accountId: string): boolean {
+  if (readModuleState()["clip-studio"]?.enabled === false) return false;
+  const feed = feeds.read(ticket.feedId);
+  if (feed.state !== "active" && feed.state !== "finished") return false;
+  const run = feed.runs.find((item) => item.at === ticket.at);
+  const out = run?.output;
+  if (
+    !run ||
+    run.trial ||
+    !out ||
+    out.state !== "sending" ||
+    out.exportId !== exportId ||
+    out.policy.delivery !== "automatic" ||
+    !out.policy.accountIds.includes(accountId) ||
+    !feed.settings.accountIds.includes(accountId)
+  )
+    return false;
+  const now = Date.now();
+  if (out.policy.timing === "scheduled" && now < run.at) return false;
+  const project = readProject(run.projectId!);
+  feedChecks(run, project, findExport(exportId), now);
+  if (accountConflict(accountId, now, out.policy.spacing, exportId)) throw new Error("Autre publication trop proche sur ce compte.");
+  return !publishRightsProblem(project, listMusic(), []);
+}
+
+async function sendRun(feedId: string, run: FeedRun) {
+  const out = run.output!;
+  const exportId = out.exportId!;
+  const { accounts, connectors } = await listPublishTargets();
+  const ticket = { feedId, at: run.at, until: run.until! };
+  const results = [];
+  for (const id of out.policy.accountIds) {
+    const account = accounts.find((a) => a.id === id);
+    const name = account ? account.connectorLabel + " · " + account.displayName : "Compte retiré";
+    try {
+      const connector = connectors.find((c) => c.id === account?.connector);
+      if (!account || !connector || account.status !== "connected") throw new Error("Compte à reconnecter.");
+      const options = automaticOptions(connector, out.policy);
+      const result = await queueClip({ exportId, targets: [{ accountId: id, options }] }, ticket);
+      const job = result.jobs[0];
+      if (!job) throw new Error(result.failed[0]?.error ?? "Envoi impossible.");
+      results.push({ id, name, jobId: job.id, state: job.state });
+    } catch (error) {
+      results.push({ id, name, state: "failed", note: error instanceof Error ? error.message : "Envoi refusé." });
+    }
+  }
+  return results;
+}
+
+function refreshRun(run: FeedRun) {
+  const out = run.output!;
+  if (out.state === "review" || out.state === "blocked") {
+    const jobs = listJobs({ sourceModule: "clip-studio", sourceId: out.exportId });
+    if (!jobs.length) return;
+    const known = out.accounts ?? [];
+    const targets = listAccounts({ capability: "publish.video" });
+    const ids = new Set([...known.map((account) => account.id), ...jobs.map((job) => job.accountId)]);
+    out.accounts = [...ids].map((id) => {
+      const job = jobs.find((candidate) => candidate.accountId === id);
+      return job
+        ? { id, name: targets.find((account) => account.id === id)?.displayName ?? job.connector, jobId: job.id, state: job.state }
+        : known.find((a) => a.id === id)!;
+    });
+    out.state = "sending";
+  }
+  const accounts = out.accounts!;
+  for (const account of accounts) {
+    if (!account.jobId) continue;
+    const job = getJob(account.jobId);
+    if (!job) {
+      account.state = "failed";
+      account.note = "Travail introuvable. Vérifiez la chaîne avant tout nouvel envoi.";
+      continue;
+    }
+    if (job.automation && Date.now() >= job.automation.until && ["queued", "waiting-quota", "waiting-credits"].includes(job.state)) {
+      cancelJob(job.id);
+      account.state = "cancelled";
+      account.note = "Créneau dépassé.";
+      continue;
+    }
+    account.state = job.state;
+    account.cost = job.cost;
+    account.note = job.error ?? job.note;
+  }
+  if (accounts.every((a) => a.state === "done")) out.state = "sent";
+  else if (accounts.every((a) => ["done", "failed", "cancelled"].includes(a.state))) out.state = "blocked";
+}
+
+const feeds = feedService(`${DATA_DIR}/feeds`, {
+  render: renderRun,
+  send: sendRun,
+  refresh: refreshRun,
+  conflict: (settings, at) => settings.accountIds.some((id) => accountConflict(id, at, settings.spacing)),
+  cancelOutput: (run) => {
+    for (const job of listJobs({ sourceModule: "clip-studio", sourceId: run.output?.exportId })) {
+      if (job.automation && job.source.id === run.output?.exportId && !job.result && !["done", "cancelled", "failed"].includes(job.state)) cancelJob(job.id);
+    }
+  },
+  enabled: () => readModuleState()["clip-studio"]?.enabled !== false,
+  search: async ({ topic, kitId, aspect, news }) =>
+    (await searchIdeas(cleanSettings({ topic, kitId, aspect, web: true, newsShare: news ? 60 : 0 }), ideaDeps, () => {})).ideas,
+  create: startAssistant,
+  job: readAssistantJob,
+  cancel: cancelAssistant,
+});
+
+export const listFeeds = feeds.list;
+export const pauseFeeds = feeds.pauseAll;
+export const saveFeed = feeds.save;
+export const controlFeed = feeds.command;
+export const rescheduleFeed = feeds.reschedule;
 
 /** Idées de la marque, sa banque de concepts, les comptes qui peuvent étudier la niche et le coût estimé. */
 export async function getIdeasBoard(input: { kitId?: string | null; accountId?: string } = {}): Promise<IdeasBoard> {
@@ -1618,6 +1813,7 @@ export function initModule() {
   startMusicRightsChecks();
   // Dossiers de travail laissés par un arrêt brutal (plus de six heures) : au démarrage, puis toutes les heures.
   startWorkDirSweeper();
+  feeds.schedule();
   // Santé des publications YouTube : 1 h, 6 h, 24 h, 72 h et 7 jours après la mise en ligne.
   startPublicationHealthChecks();
   // Candidates du web plus vieilles que vingt-quatre heures, jamais importées.

@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { setDataRoot } from "@/lib/connections/store";
 import { registerConnector, unregisterConnector } from "@/lib/connections/registry";
 import { completeAuthorization, getAccountSummary, upsertAccounts } from "@/lib/connections/accounts";
@@ -15,6 +15,8 @@ import type { Connector, PublishFileSource, PublishLimits, PublishSource } from 
 import { authorize, createFakeState, fakeConnector, fakeFetch, type FakeServiceState } from "./connections-fake-service";
 
 const saved = { ...process.env };
+const permit = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/modules/module-manager.api", () => ({ apiModuleManager: { callModuleFunction: permit } }));
 const realFetch = globalThis.fetch;
 const realNow = Date.now;
 let root: string;
@@ -85,6 +87,27 @@ const video = (overrides: Partial<PublishFileSource> = {}): PublishFileSource =>
 });
 
 describe("publication sans fichier ou avec plusieurs fichiers", () => {
+  test("un fil suspendu ne part pas même après une relance hors délai", async () => {
+    const account = await connect();
+    const automation = {feedId:"test",at:Date.now(),until:Date.now()+60_000};
+    permit.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    const job=enqueuePublish({accountId:account.id,source:video(),options:{},automation});
+    await runPublishQueue();
+    expect(getJob(job.id)?.state).toBe("failed");
+    Date.now=()=>automation.until+1;
+    retryJob(job.id);
+    await runPublishQueue();
+    expect(fake.published).toHaveLength(0);
+    expect(permit).toHaveBeenCalledTimes(2);
+  });
+  test("un fil autorisé est publié une seule fois",async()=>{
+    const account=await connect();
+    permit.mockResolvedValueOnce(true);
+    enqueuePublish({accountId:account.id,source:video(),options:{},automation:{feedId:"test",at:Date.now(),until:Date.now()+60_000}});
+    await runPublishQueue();
+    await runPublishQueue();
+    expect(fake.published).toHaveLength(1);
+  });
   test("texte seul : aucun fichier, aucun lien public, travail terminé", async () => {
     const account = await connect();
     const job = enqueuePublish({ accountId: account.id, source: text("Bonjour à tous"), options: {} });

@@ -438,6 +438,8 @@ export type PublishJobState =
   | "waiting-credits";
 
 export interface PublishJob {
+  /** Autorisation vérifiée à chaque départ par le module propriétaire. */
+  automation?: { feedId: string; at: number; until: number };
   id: string;
   accountId: string;
   connector: string;

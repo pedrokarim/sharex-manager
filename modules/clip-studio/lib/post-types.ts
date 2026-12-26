@@ -5,6 +5,19 @@
  */
 
 import type { ClipExport } from "../engine/types";
+import type { FeedDestination } from "./feed-plan";
+import type { PublishJobSummary } from "@/lib/connections/types";
+
+export const JOB_LABELS: Record<PublishJobSummary["state"], string> = {
+  queued: "En attente",
+  uploading: "Envoi",
+  processing: "Traitement chez le service",
+  done: "Publié",
+  failed: "Échec",
+  cancelled: "Annulé",
+  "waiting-quota": "En attente du quota",
+  "waiting-credits": "En attente de crédits",
+};
 
 /** Les sortes de textes libres d'une publication. */
 export type PostTextKind = "title" | "description" | "caption" | "firstComment";
@@ -80,6 +93,7 @@ export interface PublishTarget {
 
 /** Ce que la fiche d'un export reçoit (`getExport`). */
 export interface ExportDetails {
+  feed?: FeedDestination;
   export: ClipExport;
   /** Projet d'origine : absent s'il a été supprimé. */
   project: { exists: boolean; name?: string; updatedAt?: number; brandKitId?: string };

@@ -239,16 +239,8 @@ export function CheckList({ lines, note, className }: { lines: CheckLine[]; note
 export const FINISHED = new Set<PublishJobSummary["state"]>(["done", "failed", "cancelled"]);
 export const MOVING = new Set<PublishJobSummary["state"]>(["queued", "uploading", "processing"]);
 
-export const JOB_LABELS: Record<PublishJobSummary["state"], string> = {
-  queued: "En attente",
-  uploading: "Envoi",
-  processing: "Traitement chez le service",
-  done: "Publié",
-  failed: "Échec",
-  cancelled: "Annulé",
-  "waiting-quota": "En attente du quota",
-  "waiting-credits": "En attente de crédits",
-};
+import { JOB_LABELS } from "../lib/post-types";
+export { JOB_LABELS };
 
 const JOB_STEP: Record<PublishJobSummary["state"], StepState> = {
   queued: "pending",

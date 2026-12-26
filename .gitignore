@@ -92,3 +92,4 @@ tweakcn
 # Moteur de lecture de Scan Studio (script de travail, cœur WebAssembly, données
 # de langue) : recopié depuis node_modules par scripts/copy-ocr-assets.ts.
 /public/scan-studio-ocr/
+/.clip-renderer/
