@@ -10,10 +10,12 @@ import { FeedForm, feedTime, weeklyRhythm } from "../components/feed-form";
 import { callModule } from "../lib/client";
 import { FeedInbox } from "../components/feed-inbox";
 import { RunUsage, UsageSummary } from "../components/feed-usage";
+import { FeedSummary } from "../components/feed-fields";
+import { FeedConfirmation } from "../components/feed-confirmation";
 import { FeedCalendar } from "../components/feed-calendar";
 import { FeedPipeline } from "../components/feed-pipeline";
 import { exportHref, publishHref } from "../components/export-card";
-import { canPause, pendingOutput, budgetStatus, euros, type Feed, type FeedCommand, type FeedRun } from "../lib/feed-plan";
+import { canPause, pendingOutput, budgetStatus, type Feed, type FeedCommand, type FeedRun } from "../lib/feed-plan";
 
 const labels = { draft: "Brouillon", active: "Actif", paused: "En pause", stopped: "Arrêté", finished: "Terminé" };
 const stages = {
@@ -143,7 +145,6 @@ export default function AutomationsPage() {
     }
   }
   async function pauseAll() {
-    if (!window.confirm("Un transfert déjà commencé peut se terminer. Suspendre tous les fils et les départs prévus ?")) return;
     setBusy(true);
     setError("");
     try {
@@ -160,15 +161,11 @@ export default function AutomationsPage() {
     if (!admin || feed.state === "stopped") return null;
     if (feed.state === "finished")
       return feed.runs.some(pendingOutput) ? (
-        <Button
-          variant="outline"
-          disabled={busy}
-          onClick={() => {
-            if (window.confirm("Arrêter les envois restants ?")) void change("controlFeed", feed.id, "stop");
-          }}
-        >
-          Arrêter les envois
-        </Button>
+        <FeedConfirmation action="finish" feed={feed} confirm={() => void change("controlFeed", feed.id, "stop")}>
+          <Button variant="outline" disabled={busy}>
+            Arrêter les envois
+          </Button>
+        </FeedConfirmation>
       ) : null;
     const blocked = budgetStatus(feed, Date.now()).blocked;
     const active = feed.state === "active";
@@ -181,27 +178,16 @@ export default function AutomationsPage() {
             <Button disabled={busy || blocked} size="sm" onClick={() => control("now")}>
               Préparer maintenant
             </Button>
-            <Button disabled={busy} size="sm" variant="outline" onClick={() => control("skip")}>
-              Sauter ce créneau
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={busy || blocked || feed.next.trial}
-              onClick={() => {
-                if (
-                  window.confirm(
-                    (feed.settings.estimateCents
-                      ? "Estimation pour cet essai : " + euros(feed.settings.estimateCents) + ". "
-                      : "Coût de création inconnu. ") +
-                      "La création consomme le quota du fil et prépare un MP4 sans envoi automatique. Utiliser le prochain créneau pour cet essai ?",
-                  )
-                )
-                  void control("trial");
-              }}
-            >
-              {feed.next.trial ? "Essai en attente" : "Tester sans publier"}
-            </Button>
+            <FeedConfirmation action="skip" feed={feed} at={feed.next.at} confirm={() => void control("skip")}>
+              <Button disabled={busy} size="sm" variant="outline">
+                Sauter ce créneau
+              </Button>
+            </FeedConfirmation>
+            <FeedConfirmation action="trial" feed={feed} at={feed.next.at} confirm={() => void control("trial")}>
+              <Button size="sm" variant="outline" disabled={busy || blocked || feed.next.trial}>
+                {feed.next.trial ? "Essai en attente" : "Tester sans publier"}
+              </Button>
+            </FeedConfirmation>
           </>
         )}
         <Button disabled={busy} size="sm" variant="outline" onClick={() => control(active ? "pause" : "start")}>
@@ -212,19 +198,11 @@ export default function AutomationsPage() {
             Modifier
           </Button>
         )}
-        <Button
-          size="sm"
-          disabled={busy}
-          variant="ghost"
-          onClick={() => {
-            if (
-              window.confirm("Arrêter définitivement ce fil et interrompre la création en cours ? Les projets terminés seront conservés.")
-            )
-              void control("stop");
-          }}
-        >
-          Arrêter
-        </Button>
+        <FeedConfirmation action="stop" feed={feed} confirm={() => void control("stop")}>
+          <Button size="sm" disabled={busy} variant="ghost">
+            Arrêter
+          </Button>
+        </FeedConfirmation>
       </div>
     );
   }
@@ -332,10 +310,10 @@ export default function AutomationsPage() {
               {selected.runs.map((run, i) => (
                 <div id={"video-" + run.at} key={run.at} className="scroll-mt-20">
                   <details key={run.at} open={i === 0}>
-                    <summary className="cursor-pointer py-3 text-sm">
+                    <FeedSummary className="py-3 text-sm">
                       {feedTime(run.at, selected.settings.zone)} · {stage(run)}
                       {run.trial ? " · Essai" : ""}
-                    </summary>
+                    </FeedSummary>
                     <Progress
                       key={run.at}
                       run={run}
@@ -364,9 +342,11 @@ export default function AutomationsPage() {
               Planning
             </Button>
             {admin && feeds.some(canPause) && (
-              <Button className="ml-auto" size="sm" variant="outline" disabled={busy} onClick={pauseAll}>
-                Tout mettre en pause
-              </Button>
+              <FeedConfirmation action="pause" count={feeds.filter(canPause).length} confirm={() => void pauseAll()}>
+                <Button className="ml-auto" size="sm" variant="outline" disabled={busy}>
+                  Tout mettre en pause
+                </Button>
+              </FeedConfirmation>
             )}
           </div>
           {!admin && (

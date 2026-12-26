@@ -3,6 +3,7 @@
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { CalendarClock, BookOpen, Clapperboard, Send, GitFork, GripVertical, RotateCcw, ArrowDown, ArrowUp } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
 import { feedBlocks, routeTitle, type FeedBlock, type FeedSettings } from "../lib/feed-plan";
 import type { PublishTargets } from "./publish-shared";
@@ -242,22 +243,24 @@ export function ChannelRules({ settings: s, patch, targets }: Props) {
           <div className="grid min-w-0 gap-2 rounded-xl bg-muted/50 p-3" key={id}>
             <label className="grid min-w-0 gap-1">
               {name}
-              <select
-                id={"rule-" + id}
-                className="min-w-0 w-full rounded-lg border bg-background p-2"
+              <Select
                 value={rule?.mode ?? "all"}
-                onChange={(e) => {
-                  const mode = e.target.value;
+                onValueChange={(mode) => {
                   patch({
                     routes:
                       mode === "include" || mode === "exclude" ? [...others, { accountId: id, mode, words: rule?.words ?? "" }] : others,
                   });
                 }}
               >
-                <option value="all">Tous les titres</option>
-                <option value="include">Le titre contient</option>
-                <option value="exclude">Le titre ne contient pas</option>
-              </select>
+                <SelectTrigger aria-label={"Condition pour " + name} id={"rule-" + id} className="w-full min-w-0 bg-background">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Tous les titres</SelectItem>
+                  <SelectItem value="include">Le titre contient</SelectItem>
+                  <SelectItem value="exclude">Le titre ne contient pas</SelectItem>
+                </SelectContent>
+              </Select>
             </label>
             {rule && (
               <Input

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Bell, BellOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { Feed, FeedRun } from "../lib/feed-plan";
+import { FeedSummary } from "./feed-fields";
 import { feedTime } from "./feed-form";
 
 type Alert = { feed: Feed; run: FeedRun; message: string; id: string };
@@ -131,7 +132,7 @@ export function FeedInbox({
       {notice && <p role="status">{notice}</p>}
       {groups.length > 0 && (
         <details className="min-w-0 rounded-xl bg-muted/60 p-4">
-          <summary className="cursor-pointer font-medium">Voir les alertes</summary>
+          <FeedSummary>Voir les alertes</FeedSummary>
           <div className="mt-2 grid min-w-0 gap-2">
             {groups.map((group) => {
               const item = group.find((a) => !read.includes(a.id)) ?? group[0];
@@ -146,7 +147,7 @@ export function FeedInbox({
                   </button>
                   {group.length > 1 && (
                     <details>
-                      <summary className="cursor-pointer">{group.length} vidéos concernées</summary>
+                      <FeedSummary>{group.length} vidéos concernées</FeedSummary>
                       {group.map((a) => (
                         <button key={a.id} className="block w-full min-w-0 py-2 text-left hover:underline" onClick={() => inspect(a)}>
                           {feedTime(a.run.at, a.feed.settings.zone)} · {a.run.title ?? a.message}

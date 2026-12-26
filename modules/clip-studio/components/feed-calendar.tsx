@@ -3,7 +3,8 @@
 import { useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight, CalendarDays, List, Clock3, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { FeedDate, FeedTime } from "./feed-fields";
+import { FeedConfirmation } from "./feed-confirmation";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { callModule } from "../lib/client";
 import { feedTime } from "./feed-form";
@@ -292,17 +293,29 @@ export function FeedCalendar({
             <DialogDescription>
               {selected.feed.settings.name} · {feedTime(selected.slot.at, selected.feed.settings.zone)} · {selected.feed.settings.zone}
             </DialogDescription>
-            <label className="grid min-w-0 gap-2 text-sm">
-              Nouvelle date et heure
-              <Input
-                type="datetime-local"
-                value={stamp}
-                onChange={(e) => {
-                  setStamp(e.target.value);
+            <div className="grid min-w-0 items-end gap-3 text-sm sm:grid-cols-[minmax(0,1fr)_auto]">
+              <FeedDate
+                label="Nouvelle date"
+                value={stamp.slice(0, 10)}
+                min={localDate(Date.now(), selected.feed.settings.zone)}
+                max={selected.feed.settings.end}
+                onChange={(date) => {
+                  setStamp(date + stamp.slice(10));
                   warn("");
                 }}
               />
-            </label>
+              <div className="grid min-w-0 gap-1">
+                <span>Heure</span>
+                <FeedTime
+                  label="Nouvelle heure"
+                  value={stamp.slice(11)}
+                  onChange={(time) => {
+                    setStamp(stamp.slice(0, 11) + time);
+                    warn("");
+                  }}
+                />
+              </div>
+            </div>
             <div className="grid min-w-0 gap-2 rounded-xl bg-muted p-3 text-sm">
               {selected.run ? (
                 <p>Le MP4 est prêt. L’envoi automatique suivra le nouvel horaire.</p>
@@ -332,16 +345,11 @@ export function FeedCalendar({
                 Enregistrer
               </Button>
               {!selected.run && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={busy}
-                  onClick={() => {
-                    if (window.confirm("Sauter uniquement ce créneau ?")) void save(true);
-                  }}
-                >
-                  Sauter ce créneau
-                </Button>
+                <FeedConfirmation action="skip" feed={selected.feed} at={selected.slot.at} confirm={() => void save(true)}>
+                  <Button size="sm" variant="outline" disabled={busy}>
+                    Sauter ce créneau
+                  </Button>
+                </FeedConfirmation>
               )}
               <Button size="sm" variant="ghost" disabled={busy} onClick={() => open(selected.feed)}>
                 Ouvrir le fil

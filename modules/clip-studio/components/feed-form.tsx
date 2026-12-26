@@ -3,6 +3,9 @@
 import { useState, useEffect } from "react";
 import { CalendarClock, Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { FeedSummary, FeedAmount, FeedDate, FeedTime } from "./feed-fields";
+import { Checkbox } from "@/components/ui/checkbox";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useBrandKits, callModule } from "../lib/client";
@@ -102,22 +105,22 @@ function RhythmPicker({ settings, patch }: { settings: FeedSettings; patch: (cha
       <p className="text-sm text-muted-foreground">{weeklyRhythm(settings)}. Une vidéo par créneau les jours sélectionnés.</p>
       {windows.map(({ from, to }, i) => (
         <div key={i} className="flex min-w-0 flex-wrap items-center gap-2 rounded-xl bg-muted/50 p-2">
-          <Input
-            aria-label={"Début du créneau " + (i + 1)}
-            type="time"
-            className="min-w-0 flex-1 basis-24 bg-background"
+          <FeedTime
+            label={(from === to ? "Heure du créneau " : "Début du créneau ") + (i + 1)}
             value={from}
-            onChange={(e) => change(i, e.target.value, from === to ? e.target.value : to)}
+            min={i ? minutes(windows[i - 1].to) + 1 : 0}
+            max={from !== to ? minutes(to) - 1 : windows[i + 1] ? minutes(windows[i + 1].from) - 1 : 1439}
+            onChange={(time) => change(i, time, from === to ? time : to)}
           />
           {from !== to && (
             <>
-              <span>à</span>
-              <Input
-                type="time"
-                aria-label={"Fin du créneau " + (i + 1)}
-                className="min-w-0 flex-1 basis-24 bg-background"
+              <span className="text-muted-foreground">à</span>
+              <FeedTime
+                label={"Fin du créneau " + (i + 1)}
                 value={to}
-                onChange={(e) => change(i, from, e.target.value)}
+                min={minutes(from) + 1}
+                max={windows[i + 1] ? minutes(windows[i + 1].from) - 1 : 1439}
+                onChange={(time) => change(i, from, time)}
               />
             </>
           )}
@@ -306,11 +309,11 @@ export function FeedForm({
                 <Textarea rows={3} value={s.topic} maxLength={300} onChange={(e) => patch({ topic: e.target.value })} />
               </label>
               <label className="flex items-center gap-2">
-                <input type="checkbox" checked={s.news} onChange={(e) => patch({ news: e.target.checked })} />
+                <Checkbox checked={s.news} onCheckedChange={(checked) => patch({ news: checked === true })} />
                 Uniquement des actualités sourcées de moins de 72 h
               </label>
               <details className="space-y-3">
-                <summary className="cursor-pointer font-semibold">Filtrer les sujets</summary>
+                <FeedSummary>Filtrer les sujets</FeedSummary>
                 <label className="grid gap-1">
                   Domaines autorisés, séparés par des virgules
                   <Input placeholder="exemple.fr, exemple.org" value={s.domains} onChange={(e) => patch({ domains: e.target.value })} />
@@ -326,16 +329,19 @@ export function FeedForm({
           {visible("delivery") && (
             <fieldset className="min-w-0 space-y-3">
               <legend className="font-semibold">Jusqu’où aller ?</legend>
-              <div className="grid gap-2">
+              <RadioGroup
+                aria-label="Mode de diffusion"
+                value={s.delivery}
+                onValueChange={(delivery) => {
+                  if (delivery === "project" || delivery === "review" || delivery === "automatic") patch({ delivery });
+                }}
+              >
                 {(["project", "review", "automatic"] as const).map((value, index) => (
-                  <label key={value} className="flex min-w-0 cursor-pointer items-start gap-3 rounded-xl border p-3 has-checked:bg-muted">
-                    <input
-                      type="radio"
-                      name="delivery"
-                      checked={s.delivery === value}
-                      className="mt-1"
-                      onChange={() => patch({ delivery: value })}
-                    />
+                  <label
+                    key={value}
+                    className="flex min-w-0 cursor-pointer items-start gap-3 rounded-xl border p-3 has-[[data-state=checked]]:bg-muted"
+                  >
+                    <RadioGroupItem value={value} className="mt-1" />
                     <span className="min-w-0">
                       <span className="block font-medium">
                         {["Préparer le projet", "Exporter et attendre mon accord", "Publier automatiquement"][index]}
@@ -352,7 +358,7 @@ export function FeedForm({
                     </span>
                   </label>
                 ))}
-              </div>
+              </RadioGroup>
               {s.delivery !== "project" && available === false && (
                 <p role="alert">Le moteur de rendu est absent du serveur. Choisissez la préparation du projet.</p>
               )}
@@ -375,7 +381,7 @@ export function FeedForm({
                     </ChoiceChip>
                   </div>
                   <label className="flex items-center gap-2">
-                    <input type="checkbox" checked={s.kids} onChange={(e) => patch({ kids: e.target.checked })} />
+                    <Checkbox checked={s.kids} onCheckedChange={(checked) => patch({ kids: checked === true })} />
                     Vidéos destinées aux enfants
                   </label>
                   <p className="text-muted-foreground">
@@ -384,11 +390,10 @@ export function FeedForm({
                   {!s.accountIds.length && <p role="alert">Sélectionnez au moins un compte.</p>}
                   {s.news && (
                     <label className="flex items-start gap-2">
-                      <input
+                      <Checkbox
                         className="mt-1"
-                        type="checkbox"
                         checked={s.webSearch}
-                        onChange={(e) => patch({ webSearch: e.target.checked })}
+                        onCheckedChange={(checked) => patch({ webSearch: checked === true })}
                       />
                       Autoriser la vérification web obligatoire pour la diffusion automatique des actualités et la recherche web des images
                       existantes.
@@ -415,80 +420,57 @@ export function FeedForm({
           )}
           {visible("schedule") && (
             <div className="grid min-w-0 gap-3 sm:grid-cols-2">
-              <label className="grid min-w-0 gap-1">
-                À partir du
-                <Input type="date" value={s.start} onChange={(e) => patch({ start: e.target.value })} />
-              </label>
-              <label className="grid min-w-0 gap-1">
-                Dernier jour (facultatif)
-                <Input type="date" min={s.start} value={s.end ?? ""} onChange={(e) => patch({ end: e.target.value || undefined })} />
-              </label>
-              <label className="grid min-w-0 gap-1">
-                Limite de projets
-                <Input
-                  type="number"
-                  placeholder="Sans limite"
-                  min={1}
-                  max={1000}
-                  value={s.limit ?? ""}
-                  onChange={(e) => patch({ limit: e.target.value ? Number(e.target.value) : undefined })}
-                />
-              </label>
-              <label className="grid min-w-0 gap-1">
-                Avance en minutes
-                <Input type="number" min={0} max={1440} value={s.lead} onChange={(e) => patch({ lead: Number(e.target.value) })} />
-              </label>
-              <label className="grid min-w-0 gap-1">
-                Créations maximum par jour
-                <Input
-                  type="number"
-                  min={1}
-                  max={24}
-                  value={s.dailyBudget}
-                  onChange={(e) => patch({ dailyBudget: Number(e.target.value) })}
-                />
-              </label>
-              <label className="grid min-w-0 gap-1">
-                Créations maximum par mois
-                <Input
-                  type="number"
-                  min={1}
-                  max={744}
-                  placeholder="Sans limite"
-                  value={s.monthlyBudget ?? ""}
-                  onChange={(e) => patch({ monthlyBudget: e.target.value ? Number(e.target.value) : undefined })}
-                />
-              </label>
+              <FeedDate label="À partir du" value={s.start} max={s.end} onChange={(start) => patch({ start })} />
+              <FeedDate
+                label="Dernier jour (facultatif)"
+                value={s.end ?? ""}
+                min={s.start}
+                clearable
+                onChange={(end) => patch({ end: end || undefined })}
+              />
+              <FeedAmount label="Limite de projets" optional min={1} max={1000} value={s.limit} onChange={(limit) => patch({ limit })} />
+              <FeedAmount label="Avance de préparation" unit="min" min={0} max={1440} value={s.lead} onChange={(lead) => patch({ lead })} />
+              <FeedAmount
+                label="Créations maximum par jour"
+                min={1}
+                max={24}
+                value={s.dailyBudget}
+                onChange={(dailyBudget) => patch({ dailyBudget })}
+              />
+              <FeedAmount
+                label="Créations maximum par mois"
+                optional
+                min={1}
+                max={744}
+                value={s.monthlyBudget}
+                onChange={(monthlyBudget) => patch({ monthlyBudget })}
+              />
               <BudgetFields settings={s} patch={patch} />
               {s.delivery === "automatic" && (
                 <>
-                  <label className="grid min-w-0 gap-1">
-                    Écart entre envois (min)
-                    <Input
-                      type="number"
-                      min={0}
-                      max={1440}
-                      value={s.spacing}
-                      onChange={(e) => patch({ spacing: Number(e.target.value) })}
-                    />
-                  </label>
-                  <label className="grid min-w-0 gap-1">
-                    Retard admis à heure fixe (min)
-                    <Input
-                      type="number"
-                      min={1}
-                      max={180}
-                      value={s.tolerance}
-                      onChange={(e) => patch({ tolerance: Number(e.target.value) })}
-                    />
-                  </label>
+                  <FeedAmount
+                    label="Écart entre envois"
+                    unit="min"
+                    min={0}
+                    max={1440}
+                    value={s.spacing}
+                    onChange={(spacing) => patch({ spacing })}
+                  />
+                  <FeedAmount
+                    label="Retard admis à heure fixe"
+                    unit="min"
+                    min={1}
+                    max={180}
+                    value={s.tolerance}
+                    onChange={(tolerance) => patch({ tolerance })}
+                  />
                 </>
               )}
             </div>
           )}
           {visible("media") && (
             <details className="min-w-0 space-y-3" open>
-              <summary className="cursor-pointer font-semibold">Montage et illustrations</summary>
+              <FeedSummary>Montage et illustrations</FeedSummary>
               {kits?.length ? <BrandPicker kits={kits} value={s.kitId} onChange={(kitId) => patch({ kitId })} /> : null}
               <AspectPicker value={s.aspect} onChange={(aspect) => patch({ aspect })} />
               <div className="flex min-w-0 flex-wrap gap-2">
@@ -501,12 +483,12 @@ export function FeedForm({
               <p className="text-muted-foreground">{IMAGE_SOURCE_HELP[s.imageSource]}</p>
               {!(s.delivery === "automatic" && s.news) && (
                 <label className="flex items-start gap-2">
-                  <input className="mt-1" type="checkbox" checked={s.webSearch} onChange={(e) => patch({ webSearch: e.target.checked })} />
+                  <Checkbox className="mt-1" checked={s.webSearch} onCheckedChange={(checked) => patch({ webSearch: checked === true })} />
                   Vérifier le script sur le web et étendre la recherche d’images au web si elle est activée. Les droits restent à vérifier.
                 </label>
               )}
               <label className="flex items-center gap-2">
-                <input type="checkbox" checked={s.narration} onChange={(e) => patch({ narration: e.target.checked })} />
+                <Checkbox checked={s.narration} onCheckedChange={(checked) => patch({ narration: checked === true })} />
                 Narration
               </label>
             </details>

@@ -1,6 +1,7 @@
 "use client";
 
-import { Input } from "@/components/ui/input";
+import { FeedAmount } from "./feed-fields";
+import { Progress } from "@/components/ui/progress";
 import { formatCost } from "@/lib/connections/limits";
 import { budgetStatus, euros, type Feed, type FeedRun, type FeedSettings } from "../lib/feed-plan";
 
@@ -8,20 +9,17 @@ export function BudgetFields({ settings, patch }: { settings: FeedSettings; patc
   return (
     <>
       {(["estimateCents", "ceilingCents"] as const).map((key) => (
-        <label key={key} className="grid min-w-0 gap-1">
-          {key === "estimateCents" ? "Estimation par tentative (€)" : "Plafond mensuel estimé (€)"}
-          <Input
-            type="number"
-            step="0.01"
-            min="0.01"
-            max="1000000"
-            placeholder="Facultatif"
-            defaultValue={settings[key] === undefined ? "" : settings[key] / 100}
-            onChange={(e) =>
-              patch({ [key]: e.target.value === "" ? undefined : e.target.validity.valid ? Math.round(Number(e.target.value) * 100) : 0 })
-            }
-          />
-        </label>
+        <FeedAmount
+          key={key}
+          label={key === "estimateCents" ? "Estimation par tentative" : "Plafond mensuel estimé"}
+          min={1}
+          max={100000000}
+          money
+          unit="€"
+          optional
+          value={settings[key]}
+          onChange={(amount) => patch({ [key]: amount })}
+        />
       ))}
       <p className="text-muted-foreground sm:col-span-2">
         Indiquez le coût estimé de la recherche et de la production. Le fil réserve ce montant avant chaque tentative, même en cas d’échec.
@@ -47,14 +45,7 @@ export function UsageSummary({ feed }: { feed: Feed }) {
             Montant réservé : {euros(reserved)}
             {ceilingCents ? " / " + euros(ceilingCents) : ""}
           </p>
-          {ceilingCents && (
-            <progress
-              className="h-2 w-full min-w-0 accent-primary"
-              aria-label="Budget mensuel estimé"
-              value={Math.min(reserved, ceilingCents)}
-              max={ceilingCents}
-            />
-          )}
+          {ceilingCents && <Progress aria-label="Budget mensuel estimé" value={Math.min(100, (reserved / ceilingCents) * 100)} />}
           {estimateCents && <p>Prochaine tentative : {euros(estimateCents)}</p>}
           {unknown > 0 && (
             <p className="text-muted-foreground">
