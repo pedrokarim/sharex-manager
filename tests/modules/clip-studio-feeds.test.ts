@@ -73,6 +73,32 @@ describe("Planning des fils", () => {
       expect(feedSettings.safeParse({ ...base, overrides }).success).toBe(false);
     }
   });
+  it("cherche les extraits muets sans autoriser la génération d’images", async () => {
+    const { service, deps } = setup();
+    service.save({ ...base, webClips: true, allowMissingImages: true }, undefined, true);
+    await service.tick();
+    expect(deps.create).toHaveBeenCalledWith(expect.objectContaining({ imageSource: "find", webClips: true, clipAudio: false }));
+  });
+  it("tolère les illustrations absentes uniquement sur demande et conserve le contrôle des faits", async () => {
+    for (const allowMissingImages of [false, true]) {
+      const { service, job } = setup();
+      const f = service.save({ ...base, allowMissingImages }, undefined, true);
+      await service.tick();
+      job.images.missing = 2;
+      job.status = "done";
+      job.projectId = "clip-1";
+      await service.tick();
+      expect(!!service.read(f.id).runs[0].note).toBe(!allowMissingImages);
+    }
+    const { service, job } = setup();
+    const f = service.save({ ...base, delivery: "review", allowMissingImages: true }, undefined, true);
+    await service.tick();
+    job.images.missing = 2;
+    job.status = "done";
+    job.projectId = "clip-1";
+    await service.tick();
+    expect(service.read(f.id).runs[0].note).toContain("faits");
+  });
   it("transmet le montage et la narration du fil à la création", async () => {
     const { service, deps } = setup();
     const options = { template: "quiz", music: "chill", voice: "siwis", voiceSpeed: 1.15, targetSeconds: 30 };

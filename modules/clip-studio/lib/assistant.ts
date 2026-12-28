@@ -72,7 +72,7 @@ import {
   type FactSource,
 } from "./fact-check";
 import { findSegmentIcon, findSegmentImage, type FoundForSegment } from "./image-search";
-import { FOUND_LIMITS, IMAGE_SOURCE_MODES, type ImageSourceMode, type SegmentImageSource } from "./image-search-types";
+import { FOUND_LIMITS, findsImages as finds, IMAGE_SOURCE_MODES, type ImageSourceMode, type SegmentImageSource } from "./image-search-types";
 import { MOODS, pickTrack } from "./music";
 import { AUTO_SEGMENTS, SEGMENT_WORDS, FRAME_WORDS, cleanCount, plannedSegments, segmentCap, suggestedSegments, voiceBudgetSeconds } from "./segment-count";
 import {
@@ -337,7 +337,7 @@ export function resolveImageSource(request: Pick<AssistantRequest, "images" | "i
   return request.images ? "generate" : "none";
 }
 
-const finds = (mode: ImageSourceMode | undefined) => mode === "find" || mode === "find-then-generate";
+
 
 /** Intitulé de l'étape des illustrations, selon ce qu'elle fera vraiment. */
 function imagesStepLabel(mode: ImageSourceMode): string {
@@ -631,9 +631,10 @@ async function run(job: AssistantJob, signal: AbortSignal) {
                 videoError ??= cut((error as Error)?.message, 200) || "les banques de vidéos ne répondent pas";
               }
             }
-            const found = await findSegmentImage({ query: plan.query ?? "", text: plan.text, webSearch, webFirst: plan.webFirst, signal: findSignal });
+            const found = await findSegmentImage({ query: plan.query ?? "", text: plan.text, webSearch, webFirst: plan.webFirst, context: plan.context, signal: findSignal });
             return found ? { provider: found.provider, source: foundToSource(found) } : null;
           },
+          context: webSearch && resolveImageSource(job.request) === "find" ? script.title : undefined,
           generate: (entries, generateSignal, onResult) => generateImages(job, entries, brand, generateSignal, onResult),
         }),
         findIcons(job, plans, signal, progress, async (plan, iconSignal) => {
@@ -1678,6 +1679,8 @@ export function projectBrief(
 
 /** Ce que l'assistant fera pour l'image d'un segment. */
 export interface SegmentPlan {
+  /** Recherche élargie à un visuel officiel du sujet principal. */
+  context?: boolean;
   /** « find » : chercher (puis générer si `fallback`) ; « generate » ; « none » : un aplat. */
   action: "find" | "generate" | "none";
   /** Générer si la recherche ne donne rien. */
@@ -1754,6 +1757,8 @@ export function segmentPlans(
 
 /** Accès extérieurs de l'étape des illustrations, remplaçables par les tests. */
 export interface IllustrationDeps {
+  /** Une seule recherche de secours par montage, en mode recherche stricte. */
+  context?: string;
   /** Échelle des sources d'un segment (Openverse, puis le web si permis) ; `null` si rien ne convient. */
   find: (plan: SegmentPlan, signal: AbortSignal) => Promise<{ source: MediaSource; provider: "openverse" | "web" | VideoProviderId } | null>;
   /** Génère une image par entrée ; `onResult` est appelé une fois par entrée, avec ou sans image. */
@@ -1820,7 +1825,10 @@ export async function illustrateSegments(
     for (const index of indices) settle(index, "generated");
   };
 
-  plans.forEach((plan, index) => plan.action === "none" && !plan.covered && settle(index, "none"));
+  const contextIndex = deps.context && !plans.some((plan) => plan.covered)
+    ? plans.findIndex((plan) => !plan.mascot && !plan.fallback && plan.action !== "generate")
+    : -1;
+  plans.forEach((plan, index) => plan.action === "none" && !plan.covered && index !== contextIndex && settle(index, "none"));
   const direct = generate(plans.flatMap((plan, index) => (plan.action === "generate" ? [index] : [])));
 
   const fallbacks: number[] = [];
@@ -1838,7 +1846,7 @@ export async function illustrateSegments(
         }
         if (found) settle(index, found.provider, found.source);
         else if (plans[index].fallback) fallbacks.push(index);
-        else settle(index, "none");
+        else if (index !== contextIndex) settle(index, "none");
       }
     );
   } finally {
@@ -1847,6 +1855,19 @@ export async function illustrateSegments(
   }
   await generate(fallbacks);
   signal.throwIfAborted();
+
+  if (contextIndex >= 0 && sources[contextIndex] === null) {
+    if (job.images.done === 0 && deps.context) {
+      const plan: SegmentPlan = {
+        action: "find", fallback: false, context: true, mascot: false,
+        query: deps.context, prompt: deps.context, text: plans[contextIndex].text,
+      };
+      const found = await deps.find(plan, signal).catch(() => null);
+      signal.throwIfAborted();
+      if (found) settle(contextIndex, found.provider, found.source);
+    }
+    settle(contextIndex, "none");
+  }
 
   // Rien du tout, faute de moteur d'image : l'erreur d'AI Image Gen le dit mieux qu'un clip vide.
   if (job.images.done === 0 && generationError) throw new Error(generationError);

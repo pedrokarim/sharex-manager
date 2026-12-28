@@ -61,7 +61,7 @@ import { applyBrandTheme, type BrandTheme } from "../engine/brand";
 import type { AspectPreset, MediaSource } from "../engine/types";
 import { callModule, fetchBrandTheme, getVideoSearchStatus, useBrandKits, type VideoProviderId } from "../lib/client";
 import type { AssistantJob } from "../lib/assistant";
-import { IMAGE_SOURCE_MODES, type ImageSourceMode } from "../lib/image-search-types";
+import { findsImages as canFindImages, IMAGE_SOURCE_MODES, type ImageSourceMode } from "../lib/image-search-types";
 import { MIN_TARGET_SECONDS, brandVoicePrefill, defaultTargetSeconds, maxTargetSeconds, voiceSourceOf } from "../lib/voice-settings";
 import { CHOSEN_SEGMENTS, plannedSegments } from "../lib/segment-count";
 import { createHref, prefillFromIdea, readCreatePrefill, type CreatePrefill } from "../lib/idea-prefill";
@@ -138,7 +138,7 @@ export default function CreatePage() {
   const [targetChoice, setTargetChoice] = useState<number | null>(null);
   const [imageSource, setImageSource] = useState<ImageSourceMode>("find-then-generate");
   // Vidéos (extraits du web, plans libres) : cherchées seulement quand les illustrations le sont.
-  const findsImages = imageSource === "find" || imageSource === "find-then-generate";
+  const findsImages = canFindImages(imageSource);
   const [webSearch, setWebSearch] = useState(true);
   const [sourceVideos, setSourceVideos] = useState<MediaSource[]>([]);
   const [stockVideos, setStockVideos] = useState(true);

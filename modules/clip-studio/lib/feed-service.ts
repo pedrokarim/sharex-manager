@@ -29,6 +29,7 @@ import {
 } from "./feed-plan";
 import type { Idea } from "./idea-types";
 import type { AssistantJob, AssistantRequest } from "./assistant";
+import { findsImages } from "./image-search-types";
 import { ideaBrief } from "./idea-prefill";
 import { isFreshNews } from "./ideas";
 import { rejectionReason, rejectionSummary, type Rejection } from "./feed-checks";
@@ -284,7 +285,8 @@ export function feedService(dir: string, deps: Dependencies) {
       run.state = "done";
       run.projectId = job.projectId;
       run.title ??= job.title;
-      if (job.images.missing) run.note = "Vérifiez les illustrations manquantes dans le montage.";
+      if (job.images.missing && !(feed.settings.allowMissingImages && findsImages(feed.settings.imageSource)))
+        run.note = "Vérifiez les illustrations manquantes dans le montage.";
       const accountIds = run.routing?.accountIds ?? feed.settings.accountIds;
       writeRecord(destinationPath(job.projectId), {
         feedId: feed.id,
@@ -552,7 +554,8 @@ export function feedService(dir: string, deps: Dependencies) {
           narration: settings.narration,
           webSearch: settings.webSearch,
           videos: false,
-          webClips: false,
+          webClips: settings.webClips === true && findsImages(settings.imageSource),
+          clipAudio: false,
         });
         run.state = "creating";
         run.jobId = job.id;

@@ -9,6 +9,8 @@ export type ImageSourceMode = "find-then-generate" | "find" | "generate" | "none
 
 export const IMAGE_SOURCE_MODES: readonly ImageSourceMode[] = ["find-then-generate", "find", "generate", "none"];
 
+export const findsImages = (mode?: ImageSourceMode) => mode === "find" || mode === "find-then-generate";
+
 /** Où une image a été trouvée. */
 export type ImageProvider = "openverse" | "web";
 

@@ -20,20 +20,20 @@ import { childEnv } from "@/lib/child-env";
 import { ensureFfmpeg } from "@/lib/media/ffmpeg";
 import { killProcessTree, treeSpawnOptions } from "@/lib/media/process-tree";
 
-export const YTDLP_VERSION = "2026.08.19";
+export const YTDLP_VERSION = "2026.12.12";
 const BASE = `https://github.com/yt-dlp/yt-dlp/releases/download/${YTDLP_VERSION}`;
 
 /** Empreintes lues dans le fichier `SHA2-256SUMS` de la version épinglée, vérifiées au téléchargement. */
 const BUILDS: Record<string, { asset: string; sha256: string; binary: string; maxBytes: number }> = {
   linux: {
     asset: "yt-dlp_linux",
-    sha256: "58162f9bfdc27458ea47bfcb311cf47028f17d8154a8bf7d689861d46399230a",
+    sha256: "57fb976d662123be366065e364f0f4a8924007c2988c7b1ca3b309201333cc7a",
     binary: "yt-dlp",
     maxBytes: 80 * 1024 * 1024,
   },
   win32: {
     asset: "yt-dlp.exe",
-    sha256: "66674953fe251b89f4d08c5f0e35e0728679bd67ab3d7d05c0562af101dd3e7a",
+    sha256: "4ecf269cf8d492df9a1e5c8b52658a2b531bb18cb7739045229707fa3d8c76b6",
     binary: "yt-dlp.exe",
     maxBytes: 60 * 1024 * 1024,
   },
@@ -262,6 +262,7 @@ export function parseFileLine(line: string): string | null {
 
 export type YtDlpErrorCode =
   | "missing"
+  | "no-format"
   | "ffmpeg-crash"
   | "bot-check"
   | "cookies-invalid"
@@ -295,6 +296,7 @@ export function classifyYtDlpError(stderr: string): YtDlpErrorCode {
   if (text.includes("private video") || text.includes("this video is private")) return "private";
   if (text.includes("not available in your country") || text.includes("geo restrict") || text.includes("geo-restrict")) return "geo";
   if (text.includes("is live") || text.includes("live event will begin") || text.includes("premieres in")) return "live";
+  if (text.includes("requested format is not available") || text.includes("only images are available")) return "no-format";
   if (text.includes("file is larger than max-filesize")) return "too-large";
   if (/ffmpeg exited with code (-11|139|-6|134)\b/.test(text) || text.includes("segmentation fault")) return "ffmpeg-crash";
   if (text.includes("unsupported url") || text.includes("is not a valid url")) return "unsupported";
@@ -320,6 +322,8 @@ export function ytDlpErrorMessage(code: YtDlpErrorCode, options: { hasCookies?: 
       return "Cette vidéo est réservée aux membres de la chaîne : elle ne peut pas être récupérée.";
     case "private":
       return "Cette vidéo est privée : elle ne peut pas être récupérée.";
+    case "no-format":
+      return "Aucun format vidéo exploitable sur le serveur pour cette source.";
     case "unavailable":
       return "Cette vidéo est introuvable ou a été retirée. Vérifiez l’adresse.";
     case "live":
@@ -554,7 +558,7 @@ export async function probeUrl(
   url: string,
   options: { signal?: AbortSignal; cookiesFile?: string | null; site?: string } = {}
 ): Promise<RemoteVideoInfo> {
-  const result = await runYtDlp(["-J", "--", url], { signal: options.signal, cookiesFile: options.cookiesFile, timeoutMs: 90_000 });
+  const result = await runYtDlp(["--skip-download", "--print", "%(.{id,title,uploader,channel,creator,duration,thumbnail,thumbnails,webpage_url,extractor_key,extractor,is_live,live_status})j", "--", url], { signal: options.signal, cookiesFile: options.cookiesFile, timeoutMs: 90_000 });
   if (result.code !== 0) throw failure(result, { hasCookies: Boolean(options.cookiesFile), site: options.site });
   const info = parseInfoJson(result.stdout);
   if (info.isLive) throw new YtDlpError("live", ytDlpErrorMessage("live"));

@@ -7,6 +7,10 @@ vi.mock("@/lib/media/ffmpeg", () => ({ ensureFfmpeg: async () => "/app/data/tool
 afterEach(() => vi.restoreAllMocks());
 
 describe("ffmpeg de yt-dlp", () => {
+  it("distingue une vidéo sans format lisible d’une vidéo retirée", () => {
+    expect(classifyYtDlpError("Requested format is not available")).toBe("no-format");
+    expect(classifyYtDlpError("Only images are available for download")).toBe("no-format");
+  });
   it("reconnaît un plantage de ffmpeg et le dit clairement", () => {
     // Sortie relevée en prod le 19/10/2026 : la vidéo est trouvée, ffmpeg tombe en lisant le passage.
     const stderr = "[info] unERRyuuBPU: Downloading 1 time ranges: 10.0-20.0\nERROR: ffmpeg exited with code -11";

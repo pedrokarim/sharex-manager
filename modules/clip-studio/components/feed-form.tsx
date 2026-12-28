@@ -31,7 +31,7 @@ import {
   type FeedSettings,
 } from "../lib/feed-plan";
 import { BrandPicker, AspectPicker, ChoiceChip, IMAGE_SOURCE_LABELS, IMAGE_SOURCE_HELP } from "./create-options";
-import { IMAGE_SOURCE_MODES } from "../lib/image-search-types";
+import { findsImages, IMAGE_SOURCE_MODES } from "../lib/image-search-types";
 
 import { FeedSelect } from "./feed-select";
 import { MediaSettings, ChannelSettings } from "./feed-options";
@@ -554,12 +554,37 @@ export function FeedForm({
               <AspectPicker value={s.aspect} onChange={(aspect) => patch({ aspect })} />
               <div className="flex min-w-0 flex-wrap gap-2">
                 {IMAGE_SOURCE_MODES.map((mode) => (
-                  <ChoiceChip key={mode} selected={s.imageSource === mode} onClick={() => patch({ imageSource: mode })}>
+                  <ChoiceChip
+                    key={mode}
+                    selected={s.imageSource === mode}
+                    onClick={() => patch({ imageSource: mode, ...(!findsImages(mode) && { webClips: false, allowMissingImages: false }) })}
+                  >
                     {IMAGE_SOURCE_LABELS[mode]}
                   </ChoiceChip>
                 ))}
               </div>
               <p className="text-muted-foreground">{IMAGE_SOURCE_HELP[s.imageSource]}</p>
+              {findsImages(s.imageSource) && (
+                <div className="grid min-w-0 gap-3">
+                  <label className="flex min-w-0 cursor-pointer items-start gap-2">
+                    <Checkbox className="mt-1" checked={!!s.webClips} onCheckedChange={(value) => patch({ webClips: value === true })} />
+                    <span className="min-w-0">
+                      Chercher des extraits vidéo sur YouTube et Twitch
+                      <span className="block text-muted-foreground">
+                        Les extraits restent muets. Si la vidéo est indisponible, Clip Studio cherche une image.
+                      </span>
+                    </span>
+                  </label>
+                  <label className="flex min-w-0 cursor-pointer items-start gap-2">
+                    <Checkbox
+                      className="mt-1"
+                      checked={!!s.allowMissingImages}
+                      onCheckedChange={(value) => patch({ allowMissingImages: value === true })}
+                    />
+                    <span className="min-w-0">Autoriser les passages sans illustration. Les contrôles de droits restent actifs.</span>
+                  </label>
+                </div>
+              )}
               {!(s.delivery === "automatic" && s.news) && (
                 <label className="flex items-start gap-2">
                   <Checkbox className="mt-1" checked={s.webSearch} onCheckedChange={(checked) => patch({ webSearch: checked === true })} />

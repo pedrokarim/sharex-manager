@@ -58,6 +58,8 @@ export const feedSettings = z
     privacy: z.enum(["private", "public"]).default("private"),
     kids: z.boolean().default(false),
     webSearch: z.boolean().default(false),
+    webClips: z.boolean().optional(),
+    allowMissingImages: z.boolean().optional(),
     accountIds: z
       .array(z.string().min(1).max(128))
       .max(20)

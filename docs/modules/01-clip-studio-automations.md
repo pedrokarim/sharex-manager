@@ -36,6 +36,16 @@ musicale propose un choix par ambiance. Les contrôles de droits restent actifs.
 un texte à la description ou à la légende de chaque compte. Les publications manuelles
 gardent les textes de l’export.
 
+En mode « Trouver seulement », aucune image n’est générée. Avec la recherche web
+activée, si le montage n’a trouvé aucune illustration ni aucun extrait, Clip Studio
+cherche une fois un visuel officiel du sujet principal. En cas de doute, le passage
+reste sans image. « Autoriser les passages sans illustration » lève le blocage lié
+aux images absentes. Le contrôle des faits et celui des droits restent actifs.
+
+« Chercher des extraits vidéo sur YouTube et Twitch » permet au script de demander
+des extraits muets par séquence. Une vidéo inaccessible laisse la place à la
+recherche d’images. La publication d’un extrait exige une vérification des droits.
+
 Dans « Chaînes », choisir les comptes et, pour chacun, les expressions à rechercher
 ou à exclure du titre du sujet. Une virgule sépare deux expressions. La recherche
 ignore la casse et accepte les fragments de mots. Elle conserve les accents.

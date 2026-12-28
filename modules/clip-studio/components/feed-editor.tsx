@@ -30,7 +30,7 @@ export function FeedEditor({
   const description = {
     schedule: rhythm,
     subject: s.topic || "Choisir le thème",
-    media: s.aspect + " · " + IMAGE_SOURCE_LABELS[s.imageSource],
+    media: s.aspect + " · " + IMAGE_SOURCE_LABELS[s.imageSource] + (s.webClips ? " · Extraits muets" : ""),
     delivery:
       s.delivery === "project"
         ? "Projet modifiable"

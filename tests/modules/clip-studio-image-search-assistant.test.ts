@@ -49,6 +49,28 @@ function fakeDeps(found: Record<string, "openverse" | "web" | null>, options: { 
 
 const plan = (overrides: Partial<SegmentPlan>): SegmentPlan => ({ action: "find", fallback: true, query: "q", prompt: "p", mascot: false, text: "t", ...overrides });
 
+describe("Illustration de secours sans génération", () => {
+  it("élargit une seule fois la recherche après deux échecs et conserve les droits", async () => {
+    const job = newJob();
+    const deps = fakeDeps({ Fuji: "web" });
+    const plans = ["sommet", "sentier"].map(query => plan({ query, fallback: false }));
+    const images = await illustrateSegments(job, plans, new AbortController().signal, () => {}, { ...deps, context: "Fuji" });
+    expect(deps.find).toHaveBeenCalledTimes(3);
+    expect(deps.find.mock.calls[2][0]).toMatchObject({ query: "Fuji", context: true, fallback: false });
+    expect(images[0]?.rights).toBe("unverified");
+    expect(job.images).toMatchObject({ found: 1, missing: 1, generated: 0 });
+    expect(deps.generate).not.toHaveBeenCalled();
+  });
+  it("ne lance aucun appel supplémentaire quand un visuel a déjà été retenu", async () => {
+    const job = newJob();
+    const deps = fakeDeps({ sommet: "openverse" });
+    await illustrateSegments(job, [plan({ fallback: false }), plan({ query: "sommet", fallback: false })], new AbortController().signal, () => {}, { ...deps, context: "Fuji" });
+    expect(deps.find).toHaveBeenCalledTimes(2);
+    expect(job.images).toMatchObject({ found: 1, missing: 1 });
+    expect(deps.generate).not.toHaveBeenCalled();
+  });
+});
+
 describe("assistant : mode des illustrations", () => {
   it("reste compatible avec l'ancien champ images", () => {
     expect(resolveImageSource({ images: true })).toBe("generate");
